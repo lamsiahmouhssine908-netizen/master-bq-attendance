@@ -11,12 +11,12 @@ jobs:
       - name: Download, extract and push project
         run: |
           pip install -q --break-system-packages gdown || pip install -q gdown
-          gdown 1WvC3X4u4jUez_rnfQ0ByzY894EBIEJFA -O project.zip
-          unzip -o project.zip
-          cp -r master-bq-attendance/. .
-          rm -rf master-bq-attendance project.zip
-          git config user.name "GitHub Action"
-          git config user.email "action@github.com"
+          gdown 1WvC3X4u4jUez_rnfQ0ByzY894EBIEJFA -O archive_file
+          unzip -o archive_file
+          cp -a master-bq-attendance/. .
+          rm -rf master-bq-attendance archive_file
+          git config --local "user.name" "GitHub Action"
+          git config --local "user.email" "action@github.com"
           git add -A
           git commit -m "Initial commit: Master B&Q Smart Attendance System"
           git push origin main
