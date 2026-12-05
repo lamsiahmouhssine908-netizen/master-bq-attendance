@@ -1,0 +1,575 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import * as XLSX from "xlsx";
+import {
+  Plus,
+  QrCode,
+  Download,
+  Lock,
+  Unlock,
+  Calendar,
+  BookOpen,
+  Users,
+  Eye,
+  Printer,
+  BarChart3,
+  Trash2,
+  Loader2,
+  AlertCircle,
+} from "lucide-react";
+import { AdminShell } from "@/components/AdminShell";
+
+interface ModuleItem {
+  id: string;
+  name: string;
+  code: string | null;
+  semester: string | null;
+  _count?: { sessions: number };
+}
+
+interface SessionItem {
+  id: string;
+  title: string;
+  date: string;
+  isActive: boolean;
+  rotationSeconds: number;
+  module: ModuleItem;
+  _count: { attendances: number };
+}
+
+export default function AdminDashboard() {
+  const [modules, setModules] = useState<ModuleItem[]>([]);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [totalRoster, setTotalRoster] = useState(30);
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "closed">("all");
+
+  const [moduleName, setModuleName] = useState("");
+  const [moduleCode, setModuleCode] = useState("");
+
+  const [selectedModuleId, setSelectedModuleId] = useState("");
+  const [sessionTitle, setSessionTitle] = useState("");
+  const [sessionDate, setSessionDate] = useState(
+    new Date().toISOString().split("T")[0]
+  );
+  const [rotationSeconds, setRotationSeconds] = useState(15);
+
+  const [creatingModule, setCreatingModule] = useState(false);
+  const [creatingSession, setCreatingSession] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function loadData() {
+    try {
+      const [mRes, sRes] = await Promise.all([
+        fetch("/api/modules", { cache: "no-store" }),
+        fetch("/api/sessions", { cache: "no-store" }),
+      ]);
+      if (mRes.ok) {
+        const mData: ModuleItem[] = await mRes.json();
+        setModules(mData);
+        setSelectedModuleId((prev) => {
+          if (prev && mData.some((m) => m.id === prev)) return prev;
+          return mData[0]?.id || "";
+        });
+      }
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        setSessions(sData.sessions || []);
+        setTotalRoster(sData.totalRoster || 30);
+      }
+    } catch {
+      setError("Erreur lors du chargement des données.");
+    }
+  }
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  async function handleCreateModule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!moduleName.trim() || creatingModule) return;
+    setCreatingModule(true);
+    setError("");
+
+    try {
+      const res = await fetch("/api/modules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: moduleName, code: moduleCode }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        setError(d.error || "Impossible d'ajouter le module.");
+      } else {
+        setModuleName("");
+        setModuleCode("");
+        await loadData();
+      }
+    } finally {
+      setCreatingModule(false);
+    }
+  }
+
+  async function handleDeleteModule(mod: ModuleItem) {
+    const sessionsCount = mod._count?.sessions ?? 0;
+    const msg =
+      sessionsCount > 0
+        ? `Supprimer le module "${mod.name}" ainsi que ses ${sessionsCount} séance(s) et présences associées ?`
+        : `Supprimer le module "${mod.name}" ?`;
+    if (!confirm(msg)) return;
+
+    setBusyId(mod.id);
+    setError("");
+    try {
+      const res = await fetch(`/api/modules/${mod.id}`, { method: "DELETE" });
+      if (!res.ok) setError("Impossible de supprimer ce module.");
+      await loadData();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCreateSession(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedModuleId || !sessionTitle.trim() || creatingSession) return;
+    setCreatingSession(true);
+    setError("");
+
+    try {
+      const res = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          moduleId: selectedModuleId,
+          title: sessionTitle,
+          date: sessionDate,
+          rotationSeconds,
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        setError(d.error || "Impossible de créer la séance.");
+      } else {
+        setSessionTitle("");
+        await loadData();
+      }
+    } finally {
+      setCreatingSession(false);
+    }
+  }
+
+  async function toggleSessionStatus(session: SessionItem) {
+    if (busyId) return;
+    setBusyId(session.id);
+    try {
+      await fetch(`/api/sessions/${session.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !session.isActive }),
+      });
+      await loadData();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteSession(session: SessionItem) {
+    if (busyId) return;
+    if (
+      !confirm(
+        `Supprimer définitivement la séance "${session.title}" (${session._count.attendances} présence(s) enregistrée(s)) ?`
+      )
+    ) {
+      return;
+    }
+
+    setBusyId(session.id);
+    setError("");
+    try {
+      const res = await fetch(`/api/sessions/${session.id}`, { method: "DELETE" });
+      if (!res.ok) setError("Impossible de supprimer cette séance.");
+      await loadData();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function exportExcel(sessionId: string) {
+    const res = await fetch(`/api/sessions/${sessionId}`);
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const rows = data.attendances.map(
+      (
+        a: {
+          identifier: string;
+          lastName: string;
+          firstName: string;
+          status: string;
+          method: string;
+          checkedInAt: string;
+        },
+        index: number
+      ) => ({
+        "#": index + 1,
+        "CNE / Apogée": a.identifier,
+        Nom: a.lastName,
+        Prénom: a.firstName,
+        Statut: a.status === "JUSTIFIED" ? "Justifié" : "Présent",
+        Méthode: a.method,
+        Heure: new Date(a.checkedInAt).toLocaleTimeString("fr-FR"),
+      })
+    );
+
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Présences");
+    const fileName = `Presence_${data.module.name}_${data.title}.xlsx`.replace(/\s+/g, "_");
+    XLSX.writeFile(workbook, fileName);
+  }
+
+  const activeCount = sessions.filter((s) => s.isActive).length;
+  const avgPresence =
+    sessions.length > 0 && totalRoster > 0
+      ? Math.round(
+          (sessions.reduce((acc, s) => acc + s._count.attendances, 0) /
+            (sessions.length * totalRoster)) *
+            100
+        )
+      : 0;
+
+  const filteredSessions = sessions.filter((s) => {
+    if (statusFilter === "active") return s.isActive;
+    if (statusFilter === "closed") return !s.isActive;
+    return true;
+  });
+
+  const inputCls =
+    "px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-[#171722] border border-slate-200 dark:border-white/[0.08] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition";
+
+  return (
+    <AdminShell title="Séances & Modules">
+      {error && (
+        <div className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-300 px-4 py-3 rounded-2xl text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.7} /> {error}
+        </div>
+      )}
+
+      {/* KPIs */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: "Effectif Promo B&Q", value: totalRoster, accent: "text-slate-950 dark:text-white" },
+          { label: "Modules actifs", value: modules.length, accent: "text-slate-950 dark:text-white" },
+          { label: "Séances ouvertes", value: activeCount, accent: "text-blue-600 dark:text-blue-400" },
+          { label: "Assiduité moyenne", value: `${avgPresence}%`, accent: "text-blue-600 dark:text-blue-400" },
+        ].map((kpi) => (
+          <div
+            key={kpi.label}
+            className="bg-white dark:bg-[#111118] p-4 rounded-2xl border border-slate-200/90 dark:border-white/[0.08]"
+          >
+            <p className="text-xs text-slate-500 dark:text-zinc-400">{kpi.label}</p>
+            <p className={`text-2xl font-bold mt-1.5 tracking-tight ${kpi.accent}`}>
+              {kpi.value}
+            </p>
+          </div>
+        ))}
+      </section>
+
+      {/* Formulaires Module + Séance */}
+      <div className="grid lg:grid-cols-2 gap-5">
+        <form
+          onSubmit={handleCreateModule}
+          className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] space-y-4"
+        >
+          <h2 className="font-semibold text-slate-950 dark:text-white flex items-center gap-2 text-sm">
+            <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+            Ajouter un Module
+          </h2>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Nom du module (ex: Microbiologie)"
+              value={moduleName}
+              onChange={(e) => setModuleName(e.target.value)}
+              className={`sm:col-span-2 ${inputCls}`}
+              required
+            />
+            <input
+              type="text"
+              placeholder="Code (M104)"
+              value={moduleCode}
+              onChange={(e) => setModuleCode(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={creatingModule}
+            className="inline-flex items-center gap-2 bg-slate-950 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.1] text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl transition disabled:opacity-50"
+          >
+            {creatingModule ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" strokeWidth={1.75} />
+            )}
+            {creatingModule ? "Enregistrement..." : "Enregistrer le module"}
+          </button>
+        </form>
+
+        <form
+          onSubmit={handleCreateSession}
+          className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] space-y-4"
+        >
+          <h2 className="font-semibold text-slate-950 dark:text-white flex items-center gap-2 text-sm">
+            <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+            Lancer une nouvelle Séance
+          </h2>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <select
+              value={selectedModuleId}
+              onChange={(e) => setSelectedModuleId(e.target.value)}
+              className={inputCls}
+              required
+            >
+              <option value="" disabled>
+                Choisir le module...
+              </option>
+              {modules.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} {m.code ? `(${m.code})` : ""}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              placeholder="Titre (ex: Séance 1 - Cours)"
+              value={sessionTitle}
+              onChange={(e) => setSessionTitle(e.target.value)}
+              className={inputCls}
+              required
+            />
+
+            <input
+              type="date"
+              value={sessionDate}
+              onChange={(e) => setSessionDate(e.target.value)}
+              className={inputCls}
+            />
+
+            <select
+              value={rotationSeconds}
+              onChange={(e) => setRotationSeconds(Number(e.target.value))}
+              className={inputCls}
+            >
+              <option value={10}>Rotation QR : 10 secondes</option>
+              <option value={15}>Rotation QR : 15 secondes</option>
+              <option value={30}>Rotation QR : 30 secondes</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            disabled={creatingSession || !selectedModuleId}
+            className="btn-electric inline-flex items-center gap-2 text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-xl transition disabled:opacity-50"
+          >
+            {creatingSession ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" strokeWidth={1.75} />
+            )}
+            {creatingSession ? "Création..." : "Créer et ouvrir la séance"}
+          </button>
+        </form>
+      </div>
+
+      {/* Modules & Matrices */}
+      {modules.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-semibold text-slate-500 dark:text-zinc-400 text-xs uppercase tracking-[0.12em] flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+            Modules &amp; Matrices d&apos;assiduité
+          </h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {modules.map((m) => (
+              <div
+                key={m.id}
+                className="bg-white dark:bg-[#111118] p-4 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] hover:border-blue-400/60 dark:hover:border-blue-500/40 transition flex items-center justify-between gap-2"
+              >
+                <Link href={`/admin/modules/${m.id}`} className="min-w-0 flex-1">
+                  <p className="font-semibold text-sm text-slate-950 dark:text-white truncate hover:text-blue-600 dark:hover:text-blue-400 transition">
+                    {m.name}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-500 mt-0.5">
+                    {m.code || "Module"} • {m._count?.sessions ?? 0} séance(s)
+                  </p>
+                </Link>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Link
+                    href={`/admin/modules/${m.id}`}
+                    className="text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 border border-blue-200/70 dark:border-blue-500/25 px-2.5 py-1.5 rounded-lg transition"
+                  >
+                    Matrice →
+                  </Link>
+                  <button
+                    onClick={() => handleDeleteModule(m)}
+                    disabled={busyId === m.id}
+                    className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition disabled:opacity-50"
+                    title="Supprimer le module"
+                  >
+                    <Trash2 className="w-4 h-4" strokeWidth={1.65} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Tableau des Séances (Workly filter pills bar + clean hairline table) */}
+      <section className="bg-white dark:bg-[#111118] rounded-2xl border border-slate-200/90 dark:border-white/[0.08] overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold text-slate-950 dark:text-white text-sm">
+            Historique des Séances
+          </h2>
+
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#171722] p-1 rounded-xl border border-slate-200/70 dark:border-white/[0.06] text-xs">
+            {[
+              { id: "all", label: `Toutes (${sessions.length})` },
+              { id: "active", label: `Ouvertes (${activeCount})` },
+              { id: "closed", label: `Clôturées (${sessions.length - activeCount})` },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id as "all" | "active" | "closed")}
+                className={`px-3 py-1 rounded-lg font-medium transition ${
+                  statusFilter === f.id
+                    ? "bg-white dark:bg-blue-600 text-slate-950 dark:text-white shadow-sm"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50/80 dark:bg-[#15151E] text-slate-500 dark:text-zinc-400 text-xs border-b border-slate-200/80 dark:border-white/[0.07]">
+              <tr>
+                <th className="px-5 py-3 font-medium">Module / Séance</th>
+                <th className="px-5 py-3 font-medium">Date</th>
+                <th className="px-5 py-3 font-medium">Statut</th>
+                <th className="px-5 py-3 font-medium">Présents</th>
+                <th className="px-5 py-3 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {filteredSessions.map((s) => (
+                <tr
+                  key={s.id}
+                  className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition"
+                >
+                  <td className="px-5 py-4">
+                    <p className="font-semibold text-slate-950 dark:text-white">{s.module.name}</p>
+                    <p className="text-slate-500 dark:text-zinc-400 text-xs">{s.title}</p>
+                  </td>
+                  <td className="px-5 py-4 text-slate-600 dark:text-zinc-400 text-xs whitespace-nowrap font-mono">
+                    {new Date(s.date).toLocaleDateString("fr-FR")}
+                  </td>
+                  <td className="px-5 py-4">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                        s.isActive
+                          ? "bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:text-blue-400 dark:border-blue-500/30"
+                          : "bg-slate-100 text-slate-600 dark:bg-white/[0.06] dark:text-zinc-400"
+                      }`}
+                    >
+                      {s.isActive && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                      )}
+                      {s.isActive ? "Ouverte" : "Clôturée"}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white text-xs">
+                      <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+                      {s._count.attendances} / {totalRoster}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4">
+                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      {s.isActive && (
+                        <Link
+                          href={`/admin/sessions/${s.id}/project`}
+                          className="btn-electric inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-xs font-medium"
+                        >
+                          <QrCode className="w-3.5 h-3.5" strokeWidth={1.75} /> QR Live
+                        </Link>
+                      )}
+                      <Link
+                        href={`/admin/sessions/${s.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs font-medium text-slate-700 dark:text-zinc-200 transition"
+                      >
+                        <Eye className="w-3.5 h-3.5" strokeWidth={1.65} /> Détails
+                      </Link>
+                      <Link
+                        href={`/admin/sessions/${s.id}/print`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs font-medium text-slate-700 dark:text-zinc-200 transition"
+                        title="Feuille officielle PDF"
+                      >
+                        <Printer className="w-3.5 h-3.5" strokeWidth={1.65} /> PDF
+                      </Link>
+                      <button
+                        onClick={() => toggleSessionStatus(s)}
+                        disabled={busyId === s.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs text-slate-700 dark:text-zinc-300 disabled:opacity-50 transition"
+                      >
+                        {s.isActive ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5" strokeWidth={1.65} /> Fermer
+                          </>
+                        ) : (
+                          <>
+                            <Unlock className="w-3.5 h-3.5" strokeWidth={1.65} /> Rouvrir
+                          </>
+                        )}
+                      </button>
+                      <button
+                        onClick={() => exportExcel(s.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-400 border border-blue-200/70 dark:border-blue-500/25 text-xs font-medium transition"
+                      >
+                        <Download className="w-3.5 h-3.5" strokeWidth={1.7} /> Excel
+                      </button>
+                      <button
+                        onClick={() => handleDeleteSession(s)}
+                        disabled={busyId === s.id}
+                        className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition disabled:opacity-50"
+                        title="Supprimer la séance"
+                      >
+                        <Trash2 className="w-4 h-4" strokeWidth={1.65} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+
+              {filteredSessions.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-5 py-12 text-center text-slate-400 dark:text-zinc-500 text-sm">
+                    Aucune séance dans cette vue.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </AdminShell>
+  );
+}

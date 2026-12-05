@@ -1,0 +1,16 @@
+{
+  "name": "Master B&Q — Gestion de Présence",
+  "short_name": "Présence B&Q",
+  "description": "Système intelligent de gestion de présence — Master Biotechnologie & Qualité (FSBM)",
+  "start_url": "/checkin",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "/logos/master-bq.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

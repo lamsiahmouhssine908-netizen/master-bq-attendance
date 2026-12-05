@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AttendanceMethod {
+  QR_SCAN
+  MANUAL_CODE
+  PROF_OVERRIDE
+}
+
+enum AttendanceStatus {
+  PRESENT
+  JUSTIFIED
+}
+
+model Admin {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("PROF") // ADMIN | PROF
+  createdAt    DateTime @default(now())
+}
+
+model AppConfig {
+  id             String  @id @default("default")
+  masterTitle    String  @default("Master Biotechnologie & Qualité (B&Q) — Promo 20")
+  masterLogoUrl  String  @default("/logos/master-bq.png")
+  facultyLogoUrl String  @default("/logos/fsbm.png")
+  strictRoster   Boolean @default(true)
+  maxAbsences    Int     @default(3)
+}
+
+model Student {
+  id          String       @id @default(cuid())
+  cne         String       @unique
+  apogee      String?      @unique
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  institution String?
+  attendances Attendance[]
+  createdAt   DateTime     @default(now())
+}
+
+model Module {
+  id        String    @id @default(cuid())
+  name      String
+  code      String?
+  semester  String?
+  sessions  Session[]
+  createdAt DateTime  @default(now())
+}
+
+model Session {
+  id              String       @id @default(cuid())
+  moduleId        String
+  module          Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  title           String
+  date            DateTime     @default(now())
+  secretKey       String
+  rotationSeconds Int          @default(15)
+  isActive        Boolean      @default(true)
+  attendances     Attendance[]
+  createdAt       DateTime     @default(now())
+}
+
+model Attendance {
+  id                String           @id @default(cuid())
+  sessionId         String
+  session           Session          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentId         String?
+  student           Student?         @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  identifier        String
+  firstName         String
+  lastName          String
+  status            AttendanceStatus @default(PRESENT)
+  method            AttendanceMethod @default(QR_SCAN)
+  note              String?
+  deviceFingerprint String
+  deviceCookieId    String?
+  ipAddress         String?
+  userAgent         String?
+  screenResolution  String?
+  suspicious        Boolean          @default(false)
+  flagReason        String?
+  checkedInAt       DateTime         @default(now())
+
+  @@unique([sessionId, identifier])
+  @@unique([sessionId, deviceFingerprint])
+  @@index([sessionId, deviceCookieId])
+}
+
+model RateLimitLog {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
