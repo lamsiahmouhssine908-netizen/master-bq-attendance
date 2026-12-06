@@ -10,33 +10,19 @@
     color-scheme: dark;
   }
   body {
-    @apply bg-white text-slate-900 dark:bg-[#09090D] dark:text-zinc-100 transition-colors duration-200;
+    @apply bg-[#F4F6FA] text-zinc-950 dark:bg-[#09090D] dark:text-zinc-100 transition-colors duration-200;
   }
 }
 
-/* Workly-style active sidebar pill with luminous blue edge */
-.nav-pill-active {
-  position: relative;
-  background: linear-gradient(90deg, rgba(239, 246, 255, 0.95) 0%, rgba(219, 234, 254, 0.85) 68%, rgba(37, 99, 235, 0.22) 100%);
-  border: 1px solid rgba(37, 99, 235, 0.28);
-  box-shadow: inset -3px 0 0 0 #2563eb, 0 4px 16px -6px rgba(37, 99, 235, 0.22);
-}
-
-.dark .nav-pill-active {
-  background: linear-gradient(90deg, rgba(24, 24, 34, 0.96) 0%, rgba(23, 37, 84, 0.65) 66%, rgba(37, 99, 235, 0.85) 100%);
-  border: 1px solid rgba(59, 130, 246, 0.35);
-  box-shadow: inset -3px 0 0 0 #60a5fa, 0 0 24px -8px rgba(37, 99, 235, 0.65);
-}
-
-/* Signature Workly glossy primary CTA button in Electric Blue */
+/* Cobalt primary button utility (preserved for compatibility across subpages) */
 .btn-electric {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 55%, #1d4ed8 100%);
+  background: linear-gradient(180deg, #1652f0 0%, #1245d6 55%, #0b2c94 100%);
   border: 1px solid rgba(147, 197, 253, 0.35);
-  box-shadow: 0 6px 20px -4px rgba(37, 99, 235, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 20px -4px rgba(18, 69, 214, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 .btn-electric:hover {
-  background: linear-gradient(180deg, #60a5fa 0%, #2563eb 55%, #1e40af 100%);
-  box-shadow: 0 8px 24px -4px rgba(59, 130, 246, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: linear-gradient(180deg, #2563eb 0%, #1245d6 55%, #0b2c94 100%);
+  box-shadow: 0 8px 24px -4px rgba(22, 82, 240, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 @media print {
