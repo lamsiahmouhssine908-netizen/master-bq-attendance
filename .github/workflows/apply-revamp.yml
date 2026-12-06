@@ -1,0 +1,39 @@
+name: Apply Final UI Revamp and Verify Build
+on:
+  push:
+    branches:
+      - feat/ui-revamp
+    paths:
+      - .github/workflows/apply-revamp.yml
+permissions:
+  contents: write
+jobs:
+  apply-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/ui-revamp
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Download archive, verify build, and push
+        env:
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+          JWT_SECRET: build_verification_secret_key_2026
+          GIT_AUTHOR_NAME: GitHub Action
+          GIT_AUTHOR_EMAIL: action@github.com
+          GIT_COMMITTER_NAME: GitHub Action
+          GIT_COMMITTER_EMAIL: action@github.com
+        run: |
+          pip install -q --break-system-packages gdown || pip install -q gdown
+          gdown 1p43Un5CpSM0CzMczYIq8X4S2455-yWf1 -O revamp_final_archive.zip
+          rm -f public/avatars/.gitkeep
+          unzip -o revamp_final_archive.zip
+          rm -f revamp_final_archive.zip
+          npm install --no-audit --no-fund
+          if [ -f prisma/schema.prisma ]; then npx prisma generate; fi
+          npm run build
+          git add -A
+          git commit -m "feat(ui-revamp): editorial UI revamp + 30 CNE student avatars"
+          git push origin feat/ui-revamp
