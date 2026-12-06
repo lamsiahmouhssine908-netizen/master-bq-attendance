@@ -232,6 +232,7 @@ export default function AdminDashboard() {
   }
 
   const activeCount = sessions.filter((s) => s.isActive).length;
+  const latestActive = sessions.find((s) => s.isActive) || sessions[0];
   const avgPresence =
     sessions.length > 0 && totalRoster > 0
       ? Math.round(
@@ -248,29 +249,33 @@ export default function AdminDashboard() {
   });
 
   const inputCls =
-    "px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-[#171722] border border-slate-200 dark:border-white/[0.08] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition";
+    "px-3.5 py-2.5 rounded-2xl text-sm bg-[#F4F6FA] dark:bg-[#171722] border border-zinc-200 dark:border-white/[0.08] text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-[#1245D6] focus:ring-2 focus:ring-[#1245D6]/20 outline-none transition";
 
   return (
-    <AdminShell title="Séances & Modules">
+    <AdminShell
+      title="Séances & Modules"
+      livePresentCount={latestActive?._count.attendances ?? 0}
+      liveTotalRoster={totalRoster}
+    >
       {error && (
-        <div className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-300 px-4 py-3 rounded-2xl text-sm flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.7} /> {error}
+        <div className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-300 px-4 py-3 rounded-[22px] text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.8} /> {error}
         </div>
       )}
 
       {/* KPIs */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: "Effectif Promo B&Q", value: totalRoster, accent: "text-slate-950 dark:text-white" },
-          { label: "Modules actifs", value: modules.length, accent: "text-slate-950 dark:text-white" },
-          { label: "Séances ouvertes", value: activeCount, accent: "text-blue-600 dark:text-blue-400" },
-          { label: "Assiduité moyenne", value: `${avgPresence}%`, accent: "text-blue-600 dark:text-blue-400" },
+          { label: "Effectif Promo B&Q", value: totalRoster, accent: "text-zinc-950 dark:text-white" },
+          { label: "Modules actifs", value: modules.length, accent: "text-zinc-950 dark:text-white" },
+          { label: "Séances ouvertes", value: activeCount, accent: "text-[#1245D6] dark:text-blue-400" },
+          { label: "Assiduité moyenne", value: `${avgPresence}%`, accent: "text-[#1245D6] dark:text-blue-400" },
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="bg-white dark:bg-[#111118] p-4 rounded-2xl border border-slate-200/90 dark:border-white/[0.08]"
+            className="bg-white dark:bg-[#111118] p-5 rounded-[22px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm"
           >
-            <p className="text-xs text-slate-500 dark:text-zinc-400">{kpi.label}</p>
+            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{kpi.label}</p>
             <p className={`text-2xl font-bold mt-1.5 tracking-tight ${kpi.accent}`}>
               {kpi.value}
             </p>
@@ -282,10 +287,10 @@ export default function AdminDashboard() {
       <div className="grid lg:grid-cols-2 gap-5">
         <form
           onSubmit={handleCreateModule}
-          className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] space-y-4"
+          className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-[28px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm space-y-4"
         >
-          <h2 className="font-semibold text-slate-950 dark:text-white flex items-center gap-2 text-sm">
-            <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+          <h2 className="font-bold text-zinc-950 dark:text-white flex items-center gap-2 text-sm">
+            <BookOpen className="w-4 h-4 text-[#1245D6] dark:text-blue-400" strokeWidth={2} />
             Ajouter un Module
           </h2>
           <div className="grid sm:grid-cols-3 gap-3">
@@ -308,12 +313,12 @@ export default function AdminDashboard() {
           <button
             type="submit"
             disabled={creatingModule}
-            className="inline-flex items-center gap-2 bg-slate-950 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.1] text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl transition disabled:opacity-50"
+            className="inline-flex items-center gap-2 bg-zinc-950 hover:bg-zinc-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-full transition disabled:opacity-50"
           >
             {creatingModule ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Plus className="w-4 h-4" strokeWidth={1.75} />
+              <Plus className="w-4 h-4" strokeWidth={2} />
             )}
             {creatingModule ? "Enregistrement..." : "Enregistrer le module"}
           </button>
@@ -321,10 +326,10 @@ export default function AdminDashboard() {
 
         <form
           onSubmit={handleCreateSession}
-          className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] space-y-4"
+          className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-[28px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm space-y-4"
         >
-          <h2 className="font-semibold text-slate-950 dark:text-white flex items-center gap-2 text-sm">
-            <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+          <h2 className="font-bold text-zinc-950 dark:text-white flex items-center gap-2 text-sm">
+            <Calendar className="w-4 h-4 text-[#1245D6] dark:text-blue-400" strokeWidth={2} />
             Lancer une nouvelle Séance
           </h2>
           <div className="grid sm:grid-cols-2 gap-3">
@@ -373,12 +378,12 @@ export default function AdminDashboard() {
           <button
             type="submit"
             disabled={creatingSession || !selectedModuleId}
-            className="btn-electric inline-flex items-center gap-2 text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-xl transition disabled:opacity-50"
+            className="inline-flex items-center gap-2 bg-[#D9F94B] hover:bg-[#cef23a] text-zinc-950 text-xs sm:text-sm font-bold px-5 py-2.5 rounded-full shadow-sm transition disabled:opacity-50"
           >
             {creatingSession ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Plus className="w-4 h-4" strokeWidth={1.75} />
+              <Plus className="w-4 h-4" strokeWidth={2.2} />
             )}
             {creatingSession ? "Création..." : "Créer et ouvrir la séance"}
           </button>
@@ -388,21 +393,21 @@ export default function AdminDashboard() {
       {/* Modules & Matrices */}
       {modules.length > 0 && (
         <section className="space-y-3">
-          <h2 className="font-semibold text-slate-500 dark:text-zinc-400 text-xs uppercase tracking-[0.12em] flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+          <h2 className="font-bold text-zinc-500 dark:text-zinc-400 text-xs uppercase tracking-[0.12em] flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-[#1245D6] dark:text-blue-400" strokeWidth={2} />
             Modules &amp; Matrices d&apos;assiduité
           </h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {modules.map((m) => (
               <div
                 key={m.id}
-                className="bg-white dark:bg-[#111118] p-4 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] hover:border-blue-400/60 dark:hover:border-blue-500/40 transition flex items-center justify-between gap-2"
+                className="bg-white dark:bg-[#111118] p-4 rounded-[22px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm hover:border-[#1245D6]/50 transition flex items-center justify-between gap-2"
               >
                 <Link href={`/admin/modules/${m.id}`} className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm text-slate-950 dark:text-white truncate hover:text-blue-600 dark:hover:text-blue-400 transition">
+                  <p className="font-bold text-sm text-zinc-950 dark:text-white truncate hover:text-[#1245D6] dark:hover:text-blue-400 transition">
                     {m.name}
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-zinc-500 mt-0.5">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-500 mt-0.5">
                     {m.code || "Module"} • {m._count?.sessions ?? 0} séance(s)
                   </p>
                 </Link>
@@ -410,17 +415,18 @@ export default function AdminDashboard() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <Link
                     href={`/admin/modules/${m.id}`}
-                    className="text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 border border-blue-200/70 dark:border-blue-500/25 px-2.5 py-1.5 rounded-lg transition"
+                    className="text-xs font-bold text-[#1245D6] dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 px-3 py-1.5 rounded-full transition"
                   >
                     Matrice →
                   </Link>
                   <button
+                    type="button"
                     onClick={() => handleDeleteModule(m)}
                     disabled={busyId === m.id}
-                    className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition disabled:opacity-50"
+                    className="p-1.5 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition disabled:opacity-50"
                     title="Supprimer le module"
                   >
-                    <Trash2 className="w-4 h-4" strokeWidth={1.65} />
+                    <Trash2 className="w-4 h-4" strokeWidth={1.8} />
                   </button>
                 </div>
               </div>
@@ -429,14 +435,14 @@ export default function AdminDashboard() {
         </section>
       )}
 
-      {/* Tableau des Séances (Workly filter pills bar + clean hairline table) */}
-      <section className="bg-white dark:bg-[#111118] rounded-2xl border border-slate-200/90 dark:border-white/[0.08] overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold text-slate-950 dark:text-white text-sm">
+      {/* Tableau des Séances */}
+      <section className="bg-white dark:bg-[#111118] rounded-[28px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-200/80 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-bold text-zinc-950 dark:text-white text-sm">
             Historique des Séances
           </h2>
 
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#171722] p-1 rounded-xl border border-slate-200/70 dark:border-white/[0.06] text-xs">
+          <div className="flex items-center gap-1 bg-[#F4F6FA] dark:bg-[#171722] p-1 rounded-full border border-zinc-200/70 dark:border-white/[0.06] text-xs">
             {[
               { id: "all", label: `Toutes (${sessions.length})` },
               { id: "active", label: `Ouvertes (${activeCount})` },
@@ -446,10 +452,10 @@ export default function AdminDashboard() {
                 key={f.id}
                 type="button"
                 onClick={() => setStatusFilter(f.id as "all" | "active" | "closed")}
-                className={`px-3 py-1 rounded-lg font-medium transition ${
+                className={`px-3.5 py-1 rounded-full font-bold transition ${
                   statusFilter === f.id
-                    ? "bg-white dark:bg-blue-600 text-slate-950 dark:text-white shadow-sm"
-                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-[#1245D6] text-white shadow-sm"
+                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
                 }`}
               >
                 {f.label}
@@ -460,45 +466,45 @@ export default function AdminDashboard() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50/80 dark:bg-[#15151E] text-slate-500 dark:text-zinc-400 text-xs border-b border-slate-200/80 dark:border-white/[0.07]">
+            <thead className="bg-[#F4F6FA] dark:bg-[#15151E] text-zinc-500 dark:text-zinc-400 text-xs border-b border-zinc-200/80 dark:border-white/[0.07]">
               <tr>
-                <th className="px-5 py-3 font-medium">Module / Séance</th>
-                <th className="px-5 py-3 font-medium">Date</th>
-                <th className="px-5 py-3 font-medium">Statut</th>
-                <th className="px-5 py-3 font-medium">Présents</th>
-                <th className="px-5 py-3 font-medium text-right">Actions</th>
+                <th className="px-5 py-3.5 font-semibold">Module / Séance</th>
+                <th className="px-5 py-3.5 font-semibold">Date</th>
+                <th className="px-5 py-3.5 font-semibold">Statut</th>
+                <th className="px-5 py-3.5 font-semibold">Présents</th>
+                <th className="px-5 py-3.5 font-semibold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+            <tbody className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
               {filteredSessions.map((s) => (
                 <tr
                   key={s.id}
-                  className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition"
+                  className="hover:bg-[#F4F6FA]/70 dark:hover:bg-white/[0.02] transition"
                 >
                   <td className="px-5 py-4">
-                    <p className="font-semibold text-slate-950 dark:text-white">{s.module.name}</p>
-                    <p className="text-slate-500 dark:text-zinc-400 text-xs">{s.title}</p>
+                    <p className="font-bold text-zinc-950 dark:text-white">{s.module.name}</p>
+                    <p className="text-zinc-500 dark:text-zinc-400 text-xs">{s.title}</p>
                   </td>
-                  <td className="px-5 py-4 text-slate-600 dark:text-zinc-400 text-xs whitespace-nowrap font-mono">
+                  <td className="px-5 py-4 text-zinc-600 dark:text-zinc-400 text-xs whitespace-nowrap font-mono">
                     {new Date(s.date).toLocaleDateString("fr-FR")}
                   </td>
                   <td className="px-5 py-4">
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
                         s.isActive
-                          ? "bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:text-blue-400 dark:border-blue-500/30"
-                          : "bg-slate-100 text-slate-600 dark:bg-white/[0.06] dark:text-zinc-400"
+                          ? "bg-[#D9F94B] text-zinc-950"
+                          : "bg-zinc-100 text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-400"
                       }`}
                     >
                       {s.isActive && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-zinc-950 animate-pulse" />
                       )}
                       {s.isActive ? "Ouverte" : "Clôturée"}
                     </span>
                   </td>
                   <td className="px-5 py-4 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white text-xs">
-                      <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
+                    <span className="inline-flex items-center gap-1.5 font-bold text-zinc-900 dark:text-white text-xs">
+                      <Users className="w-4 h-4 text-[#1245D6] dark:text-blue-400" strokeWidth={1.9} />
                       {s._count.attendances} / {totalRoster}
                     </span>
                   </td>
@@ -507,52 +513,55 @@ export default function AdminDashboard() {
                       {s.isActive && (
                         <Link
                           href={`/admin/sessions/${s.id}/project`}
-                          className="btn-electric inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-xs font-medium"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#1245D6] hover:bg-[#0B2C94] text-white text-xs font-bold transition"
                         >
-                          <QrCode className="w-3.5 h-3.5" strokeWidth={1.75} /> QR Live
+                          <QrCode className="w-3.5 h-3.5" strokeWidth={2} /> QR Live
                         </Link>
                       )}
                       <Link
                         href={`/admin/sessions/${s.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs font-medium text-slate-700 dark:text-zinc-200 transition"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-[#F4F6FA] dark:hover:bg-white/[0.08] text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition"
                       >
-                        <Eye className="w-3.5 h-3.5" strokeWidth={1.65} /> Détails
+                        <Eye className="w-3.5 h-3.5" strokeWidth={1.8} /> Détails
                       </Link>
                       <Link
                         href={`/admin/sessions/${s.id}/print`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs font-medium text-slate-700 dark:text-zinc-200 transition"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-[#F4F6FA] dark:hover:bg-white/[0.08] text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition"
                         title="Feuille officielle PDF"
                       >
-                        <Printer className="w-3.5 h-3.5" strokeWidth={1.65} /> PDF
+                        <Printer className="w-3.5 h-3.5" strokeWidth={1.8} /> PDF
                       </Link>
                       <button
+                        type="button"
                         onClick={() => toggleSessionStatus(s)}
                         disabled={busyId === s.id}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs text-slate-700 dark:text-zinc-300 disabled:opacity-50 transition"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#171722] hover:bg-[#F4F6FA] dark:hover:bg-white/[0.08] text-xs font-medium text-zinc-700 dark:text-zinc-300 disabled:opacity-50 transition"
                       >
                         {s.isActive ? (
                           <>
-                            <Lock className="w-3.5 h-3.5" strokeWidth={1.65} /> Fermer
+                            <Lock className="w-3.5 h-3.5" strokeWidth={1.8} /> Fermer
                           </>
                         ) : (
                           <>
-                            <Unlock className="w-3.5 h-3.5" strokeWidth={1.65} /> Rouvrir
+                            <Unlock className="w-3.5 h-3.5" strokeWidth={1.8} /> Rouvrir
                           </>
                         )}
                       </button>
                       <button
+                        type="button"
                         onClick={() => exportExcel(s.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-400 border border-blue-200/70 dark:border-blue-500/25 text-xs font-medium transition"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-blue-50 hover:bg-blue-100 text-[#1245D6] dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-400 text-xs font-bold transition"
                       >
-                        <Download className="w-3.5 h-3.5" strokeWidth={1.7} /> Excel
+                        <Download className="w-3.5 h-3.5" strokeWidth={1.9} /> Excel
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleDeleteSession(s)}
                         disabled={busyId === s.id}
-                        className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition disabled:opacity-50"
+                        className="p-1.5 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition disabled:opacity-50"
                         title="Supprimer la séance"
                       >
-                        <Trash2 className="w-4 h-4" strokeWidth={1.65} />
+                        <Trash2 className="w-4 h-4" strokeWidth={1.8} />
                       </button>
                     </div>
                   </td>
@@ -561,7 +570,7 @@ export default function AdminDashboard() {
 
               {filteredSessions.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-5 py-12 text-center text-slate-400 dark:text-zinc-500 text-sm">
+                  <td colSpan={5} className="px-5 py-12 text-center text-zinc-400 dark:text-zinc-500 text-sm">
                     Aucune séance dans cette vue.
                   </td>
                 </tr>
