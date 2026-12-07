@@ -10,14 +10,29 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: "Master B&Q — Gestion de Présence | FSBM",
+  title: "Master B&Q – Gestion de Présence | FSBM",
   description:
-    "Système intelligent de gestion des présences — Master Biotechnologie & Qualité (Promo 20) — FSBM Université Hassan II de Casablanca",
-  manifest: "/manifest.json",
+    "Système intelligent de gestion des présences – Master Biotechnologie & Qualité (Promo 20) – FSBM Université Hassan II de Casablanca",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Master B&Q",
+  },
+  icons: {
+    apple: "/icons/apple-touch-icon.png",
+    icon: [
+      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#09090D",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#1D4ED8" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B1221" },
+  ],
 };
 
 const themeInitScript = `
