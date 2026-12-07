@@ -1,0 +1,490 @@
+name: Apply PWA Support and Verify Build
+on:
+  push:
+    branches:
+      - feat/pwa
+    paths:
+      - .github/workflows/apply-pwa.yml
+permissions:
+  contents: write
+jobs:
+  apply-pwa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/pwa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Generate PWA icons, write PWA files, verify build, and push
+        env:
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+          JWT_SECRET: build_verification_secret_key_2026
+          GIT_AUTHOR_NAME: GitHub Action
+          GIT_AUTHOR_EMAIL: action@github.com
+          GIT_COMMITTER_NAME: GitHub Action
+          GIT_COMMITTER_EMAIL: action@github.com
+        run: |
+          python3 -c "import PIL" 2>/dev/null || pip install -q --break-system-packages pillow || pip install -q pillow
+
+          python3 - << 'PYEOF'
+          import os
+          from PIL import Image, ImageDraw, ImageFont
+
+          os.makedirs("public/icons", exist_ok=True)
+          candidates = [
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+              "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+          ]
+          font_path = next((p for p in candidates if os.path.exists(p)), None)
+
+          size = 1024
+          img = Image.new("RGB", (size, size))
+          px = img.load()
+          c_top, c_mid, c_bot = (22, 82, 240), (18, 69, 214), (11, 44, 148)
+          for y in range(size):
+              t = y / (size - 1)
+              if t < 0.5:
+                  u = t * 2
+                  col = tuple(int(c_top[i] + (c_mid[i] - c_top[i]) * u) for i in range(3))
+              else:
+                  u = (t - 0.5) * 2
+                  col = tuple(int(c_mid[i] + (c_bot[i] - c_mid[i]) * u) for i in range(3))
+              for x in range(size):
+                  px[x, y] = col
+
+          draw = ImageDraw.Draw(img, "RGBA")
+          font = ImageFont.truetype(font_path, int(size * 0.275)) if font_path else ImageFont.load_default()
+          text = "B&Q"
+          bbox = draw.textbbox((0, 0), text, font=font)
+          tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+          tx = (size - tw) / 2 - bbox[0]
+          ty = size * 0.45 - th / 2 - bbox[1]
+          draw.text((tx, ty + size * 0.012), text, font=font, fill=(6, 20, 75, 110))
+          draw.text((tx, ty), text, font=font, fill=(255, 255, 255, 255))
+
+          bar_w, bar_h = int(size * 0.28), int(size * 0.046)
+          bar_x0, bar_y0 = (size - bar_w) // 2, int(size * 0.655)
+          draw.rounded_rectangle(
+              [bar_x0, bar_y0, bar_x0 + bar_w, bar_y0 + bar_h],
+              radius=bar_h // 2,
+              fill=(217, 249, 75, 255),
+          )
+
+          for name, sz in [("icon-512x512.png", 512), ("icon-192x192.png", 192), ("apple-touch-icon.png", 180)]:
+              img.resize((sz, sz), Image.Resampling.LANCZOS).save(f"public/icons/{name}", format="PNG", optimize=True)
+          PYEOF
+
+          rm -f public/manifest.json
+
+          cat << 'EOF' > app/manifest.ts
+          import type { MetadataRoute } from "next";
+
+          export default function manifest(): MetadataRoute.Manifest {
+            return {
+              name: "Master B&Q — Présence",
+              short_name: "Master B&Q",
+              description: "Feuille de présence — Master Biotechnologie & Qualité",
+              start_url: "/checkin",
+              scope: "/",
+              display: "standalone",
+              orientation: "portrait",
+              background_color: "#0B1221",
+              theme_color: "#1D4ED8",
+              icons: [
+                {
+                  src: "/icons/icon-192x192.png",
+                  sizes: "192x192",
+                  type: "image/png",
+                  purpose: "any",
+                },
+                {
+                  src: "/icons/icon-192x192.png",
+                  sizes: "192x192",
+                  type: "image/png",
+                  purpose: "maskable",
+                },
+                {
+                  src: "/icons/icon-512x512.png",
+                  sizes: "512x512",
+                  type: "image/png",
+                  purpose: "any",
+                },
+                {
+                  src: "/icons/icon-512x512.png",
+                  sizes: "512x512",
+                  type: "image/png",
+                  purpose: "maskable",
+                },
+              ],
+            };
+          }
+          EOF
+
+          cat << 'EOF' > public/sw.js
+          const CACHE_NAME = "master-bq-pwa-v1";
+
+          self.addEventListener("install", () => {
+            self.skipWaiting();
+          });
+
+          self.addEventListener("activate", (event) => {
+            event.waitUntil(
+              caches
+                .keys()
+                .then((keys) =>
+                  Promise.all(
+                    keys
+                      .filter((key) => key !== CACHE_NAME)
+                      .map((key) => caches.delete(key))
+                  )
+                )
+                .then(() => self.clients.claim())
+            );
+          });
+
+          self.addEventListener("fetch", (event) => {
+            const { request } = event;
+            if (request.method !== "GET") return;
+
+            const url = new URL(request.url);
+            if (url.origin !== self.location.origin) return;
+
+            // Never cache API, admin, or dynamic data routes
+            if (
+              url.pathname.startsWith("/api/") ||
+              url.pathname === "/admin" ||
+              url.pathname.startsWith("/admin/") ||
+              url.pathname.startsWith("/_next/webpack-hmr")
+            ) {
+              return;
+            }
+
+            // Network-first for navigation requests so updates deploy immediately
+            if (request.mode === "navigate") {
+              event.respondWith(
+                fetch(request).catch(() =>
+                  caches.match(request).then((cached) => cached || Response.error())
+                )
+              );
+              return;
+            }
+
+            // Network-first with cache fallback for PWA icons and manifest
+            if (
+              url.pathname.startsWith("/icons/") ||
+              url.pathname === "/manifest.webmanifest"
+            ) {
+              event.respondWith(
+                fetch(request)
+                  .then((response) => {
+                    if (response && response.ok) {
+                      const copy = response.clone();
+                      caches
+                        .open(CACHE_NAME)
+                        .then((cache) => cache.put(request, copy))
+                        .catch(() => {});
+                    }
+                    return response;
+                  })
+                  .catch(() => caches.match(request))
+              );
+            }
+          });
+          EOF
+
+          cat << 'EOF' > components/PwaInstallPrompt.tsx
+          "use client";
+
+          import { useEffect, useState } from "react";
+          import { Download, Share, X } from "lucide-react";
+
+          interface BeforeInstallPromptEvent extends Event {
+            prompt: () => Promise<void>;
+            userChoice: Promise<{
+              outcome: "accepted" | "dismissed";
+              platform: string;
+            }>;
+          }
+
+          type NavigatorWithStandalone = Navigator & {
+            standalone?: boolean;
+          };
+
+          const DISMISS_KEY = "master_bq_pwa_install_dismissed";
+
+          export function PwaInstallPrompt() {
+            const [deferredPrompt, setDeferredPrompt] =
+              useState<BeforeInstallPromptEvent | null>(null);
+            const [showIosGuide, setShowIosGuide] = useState(false);
+            const [dismissed, setDismissed] = useState(true);
+            const [installing, setInstalling] = useState(false);
+
+            useEffect(() => {
+              if (typeof window === "undefined") return;
+
+              // Safely register service worker
+              try {
+                if ("serviceWorker" in navigator) {
+                  navigator.serviceWorker.register("/sw.js").catch(() => {});
+                }
+              } catch {
+                // Ignore service worker registration errors
+              }
+
+              // Hide if already running in standalone/installed mode
+              const isStandalone =
+                window.matchMedia?.("(display-mode: standalone)").matches ||
+                Boolean((window.navigator as NavigatorWithStandalone).standalone);
+              if (isStandalone) return;
+
+              // Hide if previously dismissed
+              try {
+                if (localStorage.getItem(DISMISS_KEY) === "1") return;
+              } catch {
+                // Ignore restricted localStorage
+              }
+
+              setDismissed(false);
+
+              const ua = navigator.userAgent || "";
+              const isIos = /iPhone|iPad|iPod/i.test(ua);
+              const isSafari =
+                /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+
+              if (isIos && isSafari) {
+                setShowIosGuide(true);
+              }
+
+              const handleBeforeInstallPrompt = (e: Event) => {
+                e.preventDefault();
+                setDeferredPrompt(e as BeforeInstallPromptEvent);
+              };
+
+              const handleAppInstalled = () => {
+                setDeferredPrompt(null);
+                setShowIosGuide(false);
+                setDismissed(true);
+              };
+
+              window.addEventListener(
+                "beforeinstallprompt",
+                handleBeforeInstallPrompt
+              );
+              window.addEventListener("appinstalled", handleAppInstalled);
+
+              return () => {
+                window.removeEventListener(
+                  "beforeinstallprompt",
+                  handleBeforeInstallPrompt
+                );
+                window.removeEventListener("appinstalled", handleAppInstalled);
+              };
+            }, []);
+
+            const handleDismiss = () => {
+              setDismissed(true);
+              try {
+                localStorage.setItem(DISMISS_KEY, "1");
+              } catch {
+                // Ignore restricted localStorage
+              }
+            };
+
+            const handleInstall = async () => {
+              if (!deferredPrompt) return;
+              setInstalling(true);
+              try {
+                await deferredPrompt.prompt();
+                const choice = await deferredPrompt.userChoice;
+                if (choice.outcome === "accepted") {
+                  setDismissed(true);
+                }
+              } catch {
+                // Ignore prompt errors
+              } finally {
+                setDeferredPrompt(null);
+                setInstalling(false);
+              }
+            };
+
+            if (dismissed || (!deferredPrompt && !showIosGuide)) {
+              return null;
+            }
+
+            return (
+              <div className="bg-white dark:bg-[#111118] rounded-[22px] px-4 py-3 shadow-lg border border-zinc-200/70 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                {deferredPrompt ? (
+                  <>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-[#1245D6] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                        B&amp;Q
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-zinc-950 dark:text-white truncate">
+                          Master B&amp;Q
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                          Accès rapide depuis l&apos;écran d&apos;accueil
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleInstall}
+                        disabled={installing}
+                        className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-full bg-[#D9F94B] hover:bg-[#cef23a] text-zinc-950 text-xs font-bold transition disabled:opacity-60"
+                      >
+                        <Download className="w-3.5 h-3.5" strokeWidth={2.2} />
+                        <span>Installer l&apos;application</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDismiss}
+                        aria-label="Fermer"
+                        className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
+                      >
+                        <X className="w-4 h-4" strokeWidth={2} />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 min-w-0 text-xs text-zinc-700 dark:text-zinc-200">
+                      <Share
+                        className="w-4 h-4 text-[#1245D6] dark:text-[#D9F94B] shrink-0"
+                        strokeWidth={2}
+                      />
+                      <span className="leading-snug">
+                        Installer l&apos;app : touchez <strong>Partager</strong> puis{" "}
+                        <strong>« Sur l&apos;écran d&apos;accueil »</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDismiss}
+                      aria-label="Fermer"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0 transition"
+                    >
+                      <X className="w-4 h-4" strokeWidth={2} />
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          }
+          EOF
+
+          cat << 'EOF' > app/layout.tsx
+          import type { Metadata, Viewport } from "next";
+          import { Poppins } from "next/font/google";
+          import "./globals.css";
+          import { ThemeProvider } from "@/components/ThemeProvider";
+
+          const poppins = Poppins({
+            subsets: ["latin"],
+            weight: ["400", "500", "600", "700"],
+            variable: "--font-poppins",
+          });
+
+          export const metadata: Metadata = {
+            title: "Master B&Q – Gestion de Présence | FSBM",
+            description:
+              "Système intelligent de gestion des présences – Master Biotechnologie & Qualité (Promo 20) – FSBM Université Hassan II de Casablanca",
+            manifest: "/manifest.webmanifest",
+            appleWebApp: {
+              capable: true,
+              statusBarStyle: "black-translucent",
+              title: "Master B&Q",
+            },
+            icons: {
+              apple: "/icons/apple-touch-icon.png",
+              icon: [
+                { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+                { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+              ],
+            },
+          };
+
+          export const viewport: Viewport = {
+            themeColor: [
+              { media: "(prefers-color-scheme: light)", color: "#1D4ED8" },
+              { media: "(prefers-color-scheme: dark)", color: "#0B1221" },
+            ],
+          };
+
+          const themeInitScript = `
+          (function() {
+            try {
+              var t = localStorage.getItem('master_bq_theme');
+              if (t === 'light') {
+                document.documentElement.classList.remove('dark');
+              } else {
+                document.documentElement.classList.add('dark');
+              }
+            } catch (e) {
+              document.documentElement.classList.add('dark');
+            }
+          })();
+          `;
+
+          export default function RootLayout({
+            children,
+          }: {
+            children: React.ReactNode;
+          }) {
+            return (
+              <html lang="fr" className={`${poppins.variable} dark`} suppressHydrationWarning>
+                <head>
+                  <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+                </head>
+                <body className="font-sans antialiased selection:bg-blue-600 selection:text-white">
+                  <ThemeProvider>{children}</ThemeProvider>
+                </body>
+              </html>
+            );
+          }
+          EOF
+
+          python3 - << 'PYEOF'
+          with open("components/CheckinView.tsx", "r", encoding="utf-8") as f:
+              src = f.read()
+
+          imp = 'import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";'
+          if imp not in src:
+              src = src.replace(
+                  'import { ThemeToggle } from "@/components/ThemeToggle";',
+                  'import { ThemeToggle } from "@/components/ThemeToggle";\n' + imp,
+                  1,
+              )
+
+          if "<PwaInstallPrompt />" not in src:
+              src = src.replace(
+                  '<div className="max-w-md mx-auto px-4 -mt-10 relative z-10">',
+                  '<div className="max-w-md mx-auto px-4 -mt-10 relative z-10 space-y-4">',
+                  1,
+              )
+              anchor = '      </div>\n    </main>'
+              assert anchor in src, "Closing card container not found in CheckinView.tsx"
+              src = src.replace(
+                  anchor,
+                  '        <PwaInstallPrompt />\n      </div>\n    </main>',
+                  1,
+              )
+
+          with open("components/CheckinView.tsx", "w", encoding="utf-8") as f:
+              f.write(src)
+          PYEOF
+
+          npm install --no-audit --no-fund
+          if [ -f prisma/schema.prisma ]; then npx prisma generate; fi
+          npm run build
+
+          git add -A
+          git commit -m "feat(pwa): add manifest, icons, service worker, and install prompt"
+          git push origin feat/pwa      - .github/workflows/apply-pwa.yml
+permissions:
+  contents: write
