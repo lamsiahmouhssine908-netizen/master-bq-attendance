@@ -657,7 +657,7 @@ jobs:
               src = f.read()
 
           if 'href="/admin/projector"' not in src:
-               pattern = r'(<Link\s+href=\{`/admin/sessions/\$\{s\.id\}/project`\}[\s\S]*?</Link>)'
+              pattern = r'(<Link\s+href=\{`/admin/sessions/\$\{s\.id\}/project`\}[\s\S]*?</Link>)'
               match = re.search(pattern, src)
               assert match, "Could not find QR Live Link in app/admin/page.tsx"
               projector_btn = (
