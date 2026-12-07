@@ -58,6 +58,7 @@ export default function AdminDashboard() {
   const [creatingModule, setCreatingModule] = useState(false);
   const [creatingSession, setCreatingSession] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [sessionToDelete, setSessionToDelete] = useState<SessionItem | null>(null);
   const [error, setError] = useState("");
 
   async function loadData() {
@@ -176,22 +177,32 @@ export default function AdminDashboard() {
     }
   }
 
-  async function handleDeleteSession(session: SessionItem) {
+function handleDeleteSession(session: SessionItem) {
     if (busyId) return;
-    if (
-      !confirm(
-        `Supprimer définitivement la séance "${session.title}" (${session._count.attendances} présence(s) enregistrée(s)) ?`
-      )
-    ) {
-      return;
-    }
+    setError("");
+    setSessionToDelete(session);
+  }
 
-    setBusyId(session.id);
+  async function confirmDeleteSession() {
+    if (!sessionToDelete || busyId) return;
+    const targetId = sessionToDelete.id;
+    setBusyId(targetId);
     setError("");
     try {
-      const res = await fetch(`/api/sessions/${session.id}`, { method: "DELETE" });
-      if (!res.ok) setError("Impossible de supprimer cette séance.");
-      await loadData();
+      const res = await fetch(`/api/admin/sessions/${targetId}`, {
+        method: "DELETE",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(data.error || "Impossible de supprimer cette séance.");
+      } else {
+        setSessions((prev) => prev.filter((item) => item.id !== targetId));
+        setSessionToDelete(null);
+        await loadData();
+      }
+    } catch {
+      setError("Erreur réseau lors de la suppression de cette séance.");
     } finally {
       setBusyId(null);
     }
@@ -588,6 +599,56 @@ export default function AdminDashboard() {
           </table>
         </div>
       </section>
+      {sessionToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-session-modal-title"
+        >
+          <div className="w-full max-w-md rounded-[28px] bg-white dark:bg-[#111118] border border-zinc-200 dark:border-white/[0.1] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  id="delete-session-modal-title"
+                  className="text-base font-bold text-zinc-950 dark:text-white"
+                >
+                  Supprimer la séance ?
+                </h3>
+                <p className="text-xs font-medium text-[#1245D6] dark:text-[#D9F94B] mt-0.5 truncate">
+                  {sessionToDelete.title} ({sessionToDelete._count.attendances} présence(s))
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
+              Supprimer cette séance et toutes ses présences ? Cette action est irréversible.
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setSessionToDelete(null)}
+                disabled={busyId === sessionToDelete.id}
+                className="px-4 py-2.5 rounded-full border border-zinc-200 dark:border-white/[0.1] bg-[#F4F6FA] dark:bg-[#171722] text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.08] disabled:opacity-50 transition"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteSession}
+                disabled={busyId === sessionToDelete.id}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm disabled:opacity-60 transition"
+              >
+                {busyId === sessionToDelete.id ? "Suppression..." : "Confirmer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AdminShell>
   );
 }
