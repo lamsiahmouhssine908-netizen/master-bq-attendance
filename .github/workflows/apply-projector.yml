@@ -652,40 +652,26 @@ jobs:
           EOF
 
           python3 - << 'PYEOF'
+          import re
           with open("app/admin/page.tsx", "r", encoding="utf-8") as f:
               src = f.read()
 
           if 'href="/admin/projector"' not in src:
-              target = 'QR Live\n                          </Link>'
-              if target not in src:
-                  import re
-                  pattern = r'(<Link\s+href=\{`/admin/sessions/\$\{s\.id\}/project`\}[\s\S]*?</Link>)'
-                  match = re.search(pattern, src)
-                  assert match, "Could not find QR Live Link in app/admin/page.tsx"
-                  projector_btn = (
-                      match.group(1)
-                      + '\n                          <Link\n'
-                      + '                            href="/admin/projector"\n'
-                      + '                            className="inline-flex items-center gap-1.5 rounded-full bg-[#1D4ED8] hover:bg-[#1652F0] text-white text-xs font-bold px-3.5 py-1.5 shadow-sm transition"\n'
-                      + '                          >\n'
-                      + '                            <span className="h-2 w-2 rounded-full bg-[#D9F94B] animate-pulse" />\n'
-                      + '                            Mode Projecteur\n'
-                      + '                          </Link>'
-                  )
-                  src = src[:match.start()] + projector_btn + src[match.end():]
-              else:
-                  src = src.replace(
-                      target,
-                      target
-                      + '\n                          <Link\n'
-                      + '                            href="/admin/projector"\n'
-                      + '                            className="inline-flex items-center gap-1.5 rounded-full bg-[#1D4ED8] hover:bg-[#1652F0] text-white text-xs font-bold px-3.5 py-1.5 shadow-sm transition"\n'
-                      + '                          >\n'
-                      + '                            <span className="h-2 w-2 rounded-full bg-[#D9F94B] animate-pulse" />\n'
-                      + '                            Mode Projecteur\n'
-                      + '                          </Link>',
-                      1,
-                  )
+               pattern = r'(<Link\s+href=\{`/admin/sessions/\$\{s\.id\}/project`\}[\s\S]*?</Link>)'
+              match = re.search(pattern, src)
+              assert match, "Could not find QR Live Link in app/admin/page.tsx"
+              projector_btn = (
+                  '<>\n                          '
+                  + match.group(1)
+                  + '\n                          <Link\n'
+                  + '                            href="/admin/projector"\n'
+                  + '                            className="inline-flex items-center gap-1.5 rounded-full bg-[#1D4ED8] hover:bg-[#1652F0] text-white text-xs font-bold px-3.5 py-1.5 shadow-sm transition"\n'
+                  + '                          >\n'
+                  + '                            <span className="h-2 w-2 rounded-full bg-[#D9F94B] animate-pulse" />\n'
+                  + '                            Mode Projecteur\n'
+                  + '                          </Link>\n                        </>'
+              )
+              src = src[:match.start()] + projector_btn + src[match.end():]
 
           with open("app/admin/page.tsx", "w", encoding="utf-8") as f:
               f.write(src)
