@@ -735,13 +735,6 @@ export default function AdminDashboard() {
                     <td className="px-5 py-4">
                       <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         {s.isActive && (
-                          <>
-                            <Link
-                              href={`/admin/sessions/${s.id}/project`}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#1245D6] hover:bg-[#0B2C94] text-white text-xs font-bold transition"
-                            >
-                              <QrCode className="w-3.5 h-3.5" strokeWidth={2} /> QR Live
-                            </Link>
                             <Link
                               href={`/admin/projector?sessionId=${s.id}`}
                               className="inline-flex items-center gap-1.5 rounded-full bg-[#1D4ED8] hover:bg-[#1652F0] text-white text-xs font-bold px-3.5 py-1.5 shadow-sm transition"
@@ -749,7 +742,6 @@ export default function AdminDashboard() {
                               <span className="h-2 w-2 rounded-full bg-[#D9F94B] animate-pulse" />
                               Mode Projecteur
                             </Link>
-                          </>
                         )}
                         <Link
                           href={`/admin/sessions/${s.id}`}
