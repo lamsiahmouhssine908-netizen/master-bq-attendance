@@ -65,22 +65,23 @@ function getInitials(firstName: string, lastName: string) {
   );
 }
 
-export default function ProjectorView({ sessionId: initialSessionId }: { sessionId?: string } = {}) {
+export default function ProjectorView({
+  sessionId: initialSessionId,
+}: { sessionId?: string } = {}) {
   const [data, setData] = useState<ProjectorData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>(
+    {}
+  );
 
   // Arrival animation state (strictly scoped to the Right Column)
   const [arrivalQueue, setArrivalQueue] = useState<ProjectorStudent[]>([]);
-  const [currentSpotlight, setCurrentSpotlight] =
-    useState<ProjectorStudent | null>(null);
-  const [recentlyArrived, setRecentlyArrived] = useState<
-    Record<string, number>
-  >({});
+  const [activeToast, setActiveToast] = useState<ProjectorStudent | null>(null);
+  const [justArrived, setJustArrived] = useState<Record<string, number>>({});
 
   const seenPresentRef = useRef<Set<string> | null>(null);
   const lastSessionIdRef = useRef<string | null>(null);
@@ -93,7 +94,9 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
   // Fetch projector state
   const fetchState = useCallback(async () => {
     try {
-      const url = initialSessionId ? `/api/admin/projector?sessionId=${encodeURIComponent(initialSessionId)}` : "/api/admin/projector";
+      const url = initialSessionId
+        ? `/api/admin/projector?sessionId=${encodeURIComponent(initialSessionId)}`
+        : "/api/admin/projector";
       const res = await fetch(url, { cache: "no-store" });
       if (res.status === 401 || res.status === 403) {
         window.location.href = "/admin";
@@ -109,8 +112,8 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
         lastSessionIdRef.current = sessionId;
         seenPresentRef.current = null;
         setArrivalQueue([]);
-        setCurrentSpotlight(null);
-        setRecentlyArrived({});
+        setActiveToast(null);
+        setJustArrived({});
       }
 
       const presentStudents = json.students.filter((s) => s.present);
@@ -133,13 +136,23 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
         if (newlyArrived.length > 0) {
           setArrivalQueue((prev) => [...prev, ...newlyArrived]);
           const now = Date.now();
-          setRecentlyArrived((prev) => {
+          setJustArrived((prev) => {
             const next = { ...prev };
             for (const s of newlyArrived) {
               next[s.cne.toUpperCase()] = now;
             }
             return next;
           });
+          setTimeout(() => {
+            setJustArrived((prev) => {
+              const next = { ...prev };
+              for (const s of newlyArrived) {
+                const k = s.cne.toUpperCase();
+                if (next[k] === now) delete next[k];
+              }
+              return next;
+            });
+          }, 1800);
           if (soundEnabledRef.current) {
             playSoftChime();
           }
@@ -163,19 +176,19 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
     return () => clearInterval(interval);
   }, [fetchState]);
 
-  // Process arrival spotlight queue one by one (strictly inside right column)
+  // Process floating top-right toast queue one by one (~3.2s each)
   useEffect(() => {
-    if (currentSpotlight || arrivalQueue.length === 0) return;
+    if (activeToast || arrivalQueue.length === 0) return;
     const [next, ...rest] = arrivalQueue;
-    setCurrentSpotlight(next);
+    setActiveToast(next);
     setArrivalQueue(rest);
 
     const timer = setTimeout(() => {
-      setCurrentSpotlight(null);
-    }, 3400);
+      setActiveToast(null);
+    }, 3200);
 
     return () => clearTimeout(timer);
-  }, [arrivalQueue, currentSpotlight]);
+  }, [arrivalQueue, activeToast]);
 
   // Generate crisp high-contrast QR code client-side
   useEffect(() => {
@@ -275,19 +288,34 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
     <div className="h-screen w-screen overflow-hidden bg-[#070B14] text-white flex flex-col lg:flex-row select-none">
       <style>{`
         @keyframes projectorPop {
-          0% { transform: scale(0.84); box-shadow: 0 0 0 0 rgba(217, 249, 75, 0.7); }
-          55% { transform: scale(1.07); box-shadow: 0 0 0 14px rgba(217, 249, 75, 0); }
-          100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(217, 249, 75, 0); }
+          0% {
+            transform: scale(0.92);
+            box-shadow: 0 0 0 0 rgba(217, 249, 75, 0.75);
+          }
+          45% {
+            transform: scale(1.05);
+            box-shadow: 0 0 28px 6px rgba(217, 249, 75, 0.35);
+          }
+          100% {
+            transform: scale(1);
+            box-shadow: 0 0 24px 0 rgba(217, 249, 75, 0.22);
+          }
         }
-        @keyframes spotlightIn {
-          0% { opacity: 0; transform: translateY(-10px) scale(0.97); }
-          100% { opacity: 1; transform: translateY(0) scale(1); }
+        @keyframes toastSlideIn {
+          0% {
+            opacity: 0;
+            transform: translateY(-12px) scale(0.95);
+          }
+          100% {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
         }
         .animate-projector-pop {
-          animation: projectorPop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+          animation: projectorPop 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
-        .animate-spotlight-in {
-          animation: spotlightIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        .animate-toast-in {
+          animation: toastSlideIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
       `}</style>
 
@@ -301,7 +329,9 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
               </span>
               {data.activeSession.promo && (
                 <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/10 text-[#93C5FD] text-xs font-bold tracking-wider uppercase border border-white/10">
-                  {data.activeSession.promo === "M1" ? "M1 • Promo 21" : "M2 • Promo 20"}
+                  {data.activeSession.promo === "M1"
+                    ? "M1 • Promo 21"
+                    : "M2 • Promo 20"}
                 </span>
               )}
             </div>
@@ -395,71 +425,65 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
         </div>
       </aside>
 
-      {/* RIGHT COLUMN (~62%): LIVE AVATAR WALL + NON-BLOCKING ARRIVAL SPOTLIGHT */}
+      {/* RIGHT COLUMN (~62%): LIVE AVATAR WALL + FLOATING TOP-RIGHT TOAST */}
       <main className="flex-1 h-full flex flex-col p-5 xl:p-7 overflow-hidden relative">
-        <div className="h-[72px] shrink-0 mb-4 flex items-center justify-between border-b border-white/10 pb-3">
-          {currentSpotlight ? (
-            <div
-              key={currentSpotlight.cne}
-              className="animate-spotlight-in w-full flex items-center justify-between gap-4 bg-[#D9F94B]/10 border border-[#D9F94B]/40 rounded-2xl px-4 py-2.5"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-11 w-11 rounded-full overflow-hidden ring-2 ring-[#D9F94B] shrink-0 bg-[#1D4ED8]/40 flex items-center justify-center font-bold text-sm">
-                  {!failedAvatars[currentSpotlight.cne.toUpperCase()] ? (
-                    <img
-                      src={`/avatars/${currentSpotlight.cne.toUpperCase()}.jpg`}
-                      alt={currentSpotlight.firstName}
-                      className="h-full w-full object-cover"
-                      onError={() =>
-                        setFailedAvatars((prev) => ({
-                          ...prev,
-                          [currentSpotlight.cne.toUpperCase()]: true,
-                        }))
-                      }
-                    />
-                  ) : (
-                    getInitials(
-                      currentSpotlight.firstName,
-                      currentSpotlight.lastName
-                    )
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-base font-bold text-white truncate">
-                    {currentSpotlight.firstName} {currentSpotlight.lastName}
-                  </p>
-                  <p className="text-xs font-mono text-white/60">
-                    {currentSpotlight.cne.toUpperCase()} • Vient d&apos;arriver
-                  </p>
-                </div>
-              </div>
-              <span className="shrink-0 px-3 py-1 rounded-full bg-[#D9F94B] text-[#070B14] text-xs font-extrabold tracking-wide uppercase">
-                ✓ Présent
-              </span>
+        {/* Floating Top-Right Check-in Toast (never replaces header or touches QR) */}
+        {activeToast && (
+          <div
+            key={activeToast.cne}
+            className="animate-toast-in absolute top-4 right-5 xl:top-6 xl:right-7 z-30 flex items-center gap-3 rounded-full bg-[#0B1221]/95 backdrop-blur-md border border-[#D9F94B]/60 pl-2 pr-4 py-1.5 shadow-[0_10px_32px_rgba(0,0,0,0.55),0_0_24px_rgba(217,249,75,0.2)] max-w-[90%]"
+          >
+            <div className="h-10 w-10 rounded-full overflow-hidden ring-2 ring-[#D9F94B] shrink-0 bg-[#1D4ED8]/40 flex items-center justify-center font-bold text-xs">
+              {!failedAvatars[activeToast.cne.toUpperCase()] ? (
+                <img
+                  src={`/avatars/${activeToast.cne.toUpperCase()}.jpg`}
+                  alt={activeToast.firstName}
+                  className="h-full w-full object-cover"
+                  onError={() =>
+                    setFailedAvatars((prev) => ({
+                      ...prev,
+                      [activeToast.cne.toUpperCase()]: true,
+                    }))
+                  }
+                />
+              ) : (
+                getInitials(activeToast.firstName, activeToast.lastName)
+              )}
             </div>
-          ) : (
-            <div className="w-full flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-bold uppercase tracking-[0.18em] text-white/80">
-                  Mur de Présence en Direct
-                </h2>
-                <p className="text-xs text-white/45 mt-0.5">
-                  Scannez le QR code à gauche — votre portrait s&apos;illumine
-                  instantanément.
-                </p>
-              </div>
-              <span className="text-xs font-mono text-white/40 tabular-nums">
-                {progressPct}% de présence
-              </span>
+            <div className="min-w-0 pr-1">
+              <p className="text-sm font-bold text-white truncate leading-tight">
+                {activeToast.firstName} {activeToast.lastName}
+              </p>
+              <p className="text-[11px] font-bold text-[#D9F94B] tracking-wide flex items-center gap-1 mt-0.5">
+                <span>✓</span>
+                <span>Présence validée</span>
+              </p>
             </div>
-          )}
+          </div>
+        )}
+
+        {/* Permanent Clean Header Bar */}
+        <div className="h-[64px] shrink-0 mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+          <div>
+            <h2 className="text-sm font-bold uppercase tracking-[0.18em] text-white/80">
+              Mur de Présence en Direct
+            </h2>
+            <p className="text-xs text-white/45 mt-0.5">
+              Scannez le QR code à gauche — votre portrait s&apos;illumine
+              instantanément.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-white/40 tabular-nums">
+            {progressPct}% de présence
+          </span>
         </div>
 
+        {/* Live Student Avatar Wall */}
         <div className="flex-1 overflow-y-auto pr-1">
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-3 xl:gap-4">
             {data.students.map((student) => {
               const cneKey = student.cne.toUpperCase();
-              const isJustArrived = Boolean(recentlyArrived[cneKey]);
+              const isJustArrived = Boolean(justArrived[cneKey]);
               const showFallback = Boolean(failedAvatars[cneKey]);
 
               return (
@@ -467,32 +491,43 @@ export default function ProjectorView({ sessionId: initialSessionId }: { session
                   key={cneKey}
                   className={`rounded-2xl p-2.5 flex flex-col items-center text-center border transition-all duration-500 ${
                     student.present
-                      ? "bg-white/[0.06] border-[#D9F94B]/40 opacity-100"
-                      : "bg-white/[0.015] border-white/[0.05] opacity-30"
+                      ? "bg-[#0F172A]/90 border-[#D9F94B]/60 opacity-100 grayscale-0 shadow-[0_0_24px_rgba(217,249,75,0.22)]"
+                      : "bg-white/[0.015] border-white/[0.06] opacity-35 grayscale"
                   } ${isJustArrived ? "animate-projector-pop" : ""}`}
                 >
-                  <div
-                    className={`relative h-14 w-14 xl:h-16 xl:w-16 rounded-full overflow-hidden flex items-center justify-center font-bold text-sm transition-all duration-500 ${
-                      student.present
-                        ? "ring-2 ring-[#D9F94B] shadow-[0_0_20px_rgba(217,249,75,0.22)] bg-[#1D4ED8]/40"
-                        : "ring-1 ring-white/15 grayscale bg-white/5"
-                    }`}
-                  >
-                    {!showFallback ? (
-                      <img
-                        src={`/avatars/${cneKey}.jpg`}
-                        alt={`${student.firstName} ${student.lastName}`}
-                        className="h-full w-full object-cover"
-                        onError={() =>
-                          setFailedAvatars((prev) => ({
-                            ...prev,
-                            [cneKey]: true,
-                          }))
-                        }
-                      />
-                    ) : (
-                      <span className="text-white/80">
-                        {getInitials(student.firstName, student.lastName)}
+                  <div className="relative">
+                    <div
+                      className={`h-14 w-14 xl:h-16 xl:w-16 rounded-full overflow-hidden flex items-center justify-center font-bold text-sm transition-all duration-500 ${
+                        student.present
+                          ? "ring-2 ring-[#D9F94B]/80 shadow-[0_0_24px_rgba(217,249,75,0.22)] bg-[#1D4ED8]/40"
+                          : "ring-1 ring-white/15 bg-white/5"
+                      }`}
+                    >
+                      {!showFallback ? (
+                        <img
+                          src={`/avatars/${cneKey}.jpg`}
+                          alt={`${student.firstName} ${student.lastName}`}
+                          className="h-full w-full object-cover"
+                          onError={() =>
+                            setFailedAvatars((prev) => ({
+                              ...prev,
+                              [cneKey]: true,
+                            }))
+                          }
+                        />
+                      ) : (
+                        <span className="text-white/80">
+                          {getInitials(student.firstName, student.lastName)}
+                        </span>
+                      )}
+                    </div>
+
+                    {student.present && (
+                      <span
+                        aria-label="Présent"
+                        className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#D9F94B] text-[#070B14] text-[10px] font-black flex items-center justify-center ring-2 ring-[#070B14] shadow-sm"
+                      >
+                        ✓
                       </span>
                     )}
                   </div>
