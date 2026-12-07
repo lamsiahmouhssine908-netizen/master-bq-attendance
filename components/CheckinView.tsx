@@ -25,6 +25,7 @@ import { useAppConfig } from "@/hooks/useAppConfig";
 import { StudentAvatar } from "@/components/StudentAvatar";
 import { AttendanceTicket } from "@/components/AttendanceTicket";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 
 const SCANNER_CONTAINER_ID = "mbq-html5-qr-reader";
 
@@ -639,7 +640,7 @@ export function CheckinView() {
       </header>
 
       {/* Overlapping Editorial White Card */}
-      <div className="max-w-md mx-auto px-4 -mt-10 relative z-10">
+      <div className="max-w-md mx-auto px-4 -mt-10 relative z-10 space-y-4">
         <div className="bg-white dark:bg-[#111118] rounded-[28px] p-5 sm:p-6 shadow-xl border border-zinc-200/70 dark:border-white/[0.08] space-y-5">
           {isInAppBrowser && (
             <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 rounded-2xl p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
@@ -877,6 +878,7 @@ export function CheckinView() {
             </div>
           )}
         </div>
+        <PwaInstallPrompt />
       </div>
     </main>
   );
