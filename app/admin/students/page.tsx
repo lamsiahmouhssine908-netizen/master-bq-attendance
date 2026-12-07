@@ -13,15 +13,18 @@ import {
 export default function StudentsPage() {
   const [students, setStudents] = useState<DirectoryStudent[]>([]);
   const [attendances, setAttendances] = useState<DirectoryAttendance[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [activeSessionInfo, setActiveSessionInfo] = useState<{
     title: string;
     moduleName: string;
+    totalRoster: number;
   } | null>(null);
   const [editing, setEditing] = useState<DirectoryStudent | null>(null);
 
   const [form, setForm] = useState({
     cne: "",
     apogee: "",
+    promo: "M1" as "M1" | "M2",
     lastName: "",
     firstName: "",
     email: "",
@@ -42,6 +45,7 @@ export default function StudentsPage() {
 
     if (sessRes.ok) {
       const sessData = (await sessRes.json()) as {
+        currentUser?: { role?: string };
         sessions?: Array<{
           id: string;
           title: string;
@@ -49,19 +53,28 @@ export default function StudentsPage() {
           module?: { name: string };
         }>;
       };
+      setIsAdmin(sessData.currentUser?.role === "ADMIN");
       const sessions = sessData.sessions || [];
       const target = sessions.find((s) => s.isActive) || sessions[0];
       if (target) {
-        setActiveSessionInfo({
-          title: target.title,
-          moduleName: target.module?.name || "Master B&Q",
-        });
         const detailRes = await fetch(`/api/sessions/${target.id}`, { cache: "no-store" });
         if (detailRes.ok) {
           const detail = (await detailRes.json()) as {
             attendances?: DirectoryAttendance[];
+            totalRoster?: number;
           };
           setAttendances(detail.attendances || []);
+          setActiveSessionInfo({
+            title: target.title,
+            moduleName: target.module?.name || "Master B&Q",
+            totalRoster: detail.totalRoster || 30,
+          });
+        } else {
+          setActiveSessionInfo({
+            title: target.title,
+            moduleName: target.module?.name || "Master B&Q",
+            totalRoster: 30,
+          });
         }
       } else {
         setAttendances([]);
@@ -91,6 +104,7 @@ export default function StudentsPage() {
       setForm({
         cne: "",
         apogee: "",
+        promo: "M1",
         lastName: "",
         firstName: "",
         email: "",
@@ -109,6 +123,7 @@ export default function StudentsPage() {
     setForm({
       cne: s.cne,
       apogee: s.apogee || "",
+      promo: s.promo || "M2",
       lastName: s.lastName,
       firstName: s.firstName,
       email: s.email || "",
@@ -132,109 +147,123 @@ export default function StudentsPage() {
       title="Les Étudiants"
       subtitle={
         activeSessionInfo
-          ? `Promotion (${students.length}) • Statuts basés sur : ${activeSessionInfo.title}`
-          : "Liste officielle Master B&Q — CNE & Apogée"
+          ? `Promotions (${students.length}) • Statuts basés sur : ${activeSessionInfo.title}`
+          : "Listes officielles Master B&Q — M1 (Promo 21) & M2 (Promo 20)"
       }
       livePresentCount={attendances.length}
-      liveTotalRoster={students.length || 30}
+      liveTotalRoster={activeSessionInfo?.totalRoster ?? (students.length || 30)}
     >
-      <RosterUploader onImported={loadStudentsAndLiveAttendance} />
+      {isAdmin && (
+        <>
+          <RosterUploader onImported={loadStudentsAndLiveAttendance} />
 
-      <form
-        onSubmit={handleSave}
-        className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-[28px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold text-zinc-950 dark:text-white text-sm flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#1245D6] dark:text-blue-400" strokeWidth={2} />
-            {editing
-              ? `Modifier : ${editing.lastName} ${editing.firstName}`
-              : "Ajouter un étudiant"}
-          </h2>
-          {editing && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setForm({
-                  cne: "",
-                  apogee: "",
-                  lastName: "",
-                  firstName: "",
-                  email: "",
-                  phone: "",
-                  institution: "FSBM Casablanca",
-                });
-              }}
-              className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white inline-flex items-center gap-1"
-            >
-              <X className="w-3.5 h-3.5" /> Annuler
-            </button>
-          )}
-        </div>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <input
-            placeholder="CNE *"
-            value={form.cne}
-            onChange={(e) => setForm({ ...form, cne: e.target.value })}
-            className={`${inputCls} font-mono uppercase`}
-            required
-          />
-          <input
-            placeholder="Code Apogée (optionnel)"
-            value={form.apogee}
-            onChange={(e) => setForm({ ...form, apogee: e.target.value })}
-            className={`${inputCls} font-mono uppercase`}
-          />
-          <input
-            placeholder="Nom *"
-            value={form.lastName}
-            onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-            className={`${inputCls} uppercase`}
-            required
-          />
-          <input
-            placeholder="Prénom *"
-            value={form.firstName}
-            onChange={(e) => setForm({ ...form, firstName: e.target.value })}
-            className={inputCls}
-            required
-          />
-          <input
-            type="email"
-            placeholder="E-mail"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            className={inputCls}
-          />
-          <input
-            placeholder="Téléphone"
-            value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-            className={inputCls}
-          />
-          <input
-            placeholder="Établissement d'origine"
-            value={form.institution}
-            onChange={(e) => setForm({ ...form, institution: e.target.value })}
-            className={inputCls}
-          />
-          <button
-            type="submit"
-            className="h-11 rounded-full bg-[#D9F94B] hover:bg-[#cef23a] text-zinc-950 font-bold text-sm px-5 transition shadow-sm"
+          <form
+            onSubmit={handleSave}
+            className="bg-white dark:bg-[#111118] p-5 sm:p-6 rounded-[28px] border border-zinc-200/80 dark:border-white/[0.08] shadow-sm space-y-4"
           >
-            {editing ? "Enregistrer" : "Ajouter à la promo"}
-          </button>
-        </div>
-        {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
-      </form>
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-zinc-950 dark:text-white text-sm flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-[#1245D6] dark:text-blue-400" strokeWidth={2} />
+                {editing
+                  ? `Modifier : ${editing.lastName} ${editing.firstName}`
+                  : "Ajouter un étudiant"}
+              </h2>
+              {editing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(null);
+                    setForm({
+                      cne: "",
+                      apogee: "",
+                      promo: "M1",
+                      lastName: "",
+                      firstName: "",
+                      email: "",
+                      phone: "",
+                      institution: "FSBM Casablanca",
+                    });
+                  }}
+                  className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white inline-flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Annuler
+                </button>
+              )}
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <select
+                value={form.promo}
+                onChange={(e) => setForm({ ...form, promo: e.target.value as "M1" | "M2" })}
+                className={inputCls}
+              >
+                <option value="M1">M1 — Promo 21 (2026-2028)</option>
+                <option value="M2">M2 — Promo 20 (2025-2026)</option>
+              </select>
+              <input
+                placeholder="CNE *"
+                value={form.cne}
+                onChange={(e) => setForm({ ...form, cne: e.target.value })}
+                className={`${inputCls} font-mono uppercase`}
+                required
+              />
+              <input
+                placeholder="Code Apogée (optionnel)"
+                value={form.apogee}
+                onChange={(e) => setForm({ ...form, apogee: e.target.value })}
+                className={`${inputCls} font-mono uppercase`}
+              />
+              <input
+                placeholder="Nom *"
+                value={form.lastName}
+                onChange={(e) => setForm({ ...form, lastName: e.target.value })}
+                className={`${inputCls} uppercase`}
+                required
+              />
+              <input
+                placeholder="Prénom *"
+                value={form.firstName}
+                onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+                className={inputCls}
+                required
+              />
+              <input
+                type="email"
+                placeholder="E-mail"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className={inputCls}
+              />
+              <input
+                placeholder="Téléphone"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                className={inputCls}
+              />
+              <input
+                placeholder="Établissement d'origine"
+                value={form.institution}
+                onChange={(e) => setForm({ ...form, institution: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <button
+              type="submit"
+              className="h-11 rounded-full bg-[#D9F94B] hover:bg-[#cef23a] text-zinc-950 font-bold text-sm px-6 transition shadow-sm"
+            >
+              {editing ? "Enregistrer" : "Ajouter à la promo"}
+            </button>
+            {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+          </form>
+        </>
+      )}
 
       <StudentsDirectory
         students={students}
         attendances={attendances}
         activeSessionTitle={activeSessionInfo?.title}
         activeModuleName={activeSessionInfo?.moduleName}
+        canManage={isAdmin}
         onEdit={startEdit}
         onDelete={handleDelete}
       />

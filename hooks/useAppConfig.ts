@@ -11,7 +11,7 @@ export interface PublicAppConfig {
 }
 
 const DEFAULT_CONFIG: PublicAppConfig = {
-  masterTitle: "Master Biotechnologie & Qualité (B&Q) — Promo 20",
+  masterTitle: "Master Biotechnologie & Qualité (B&Q) — FSBM Casablanca",
   masterLogoUrl: "/logos/master-bq.png",
   facultyLogoUrl: "/logos/fsbm.png",
   strictRoster: true,

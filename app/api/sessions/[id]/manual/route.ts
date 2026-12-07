@@ -1,11 +1,29 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
+import { getCurrentAdmin } from "@/lib/auth";
+import { canAccessModule } from "@/lib/access";
 
 export async function POST(
   req: Request,
   { params }: { params: { id: string } }
 ) {
+  const admin = await getCurrentAdmin();
+  if (!admin) {
+    return NextResponse.json({ error: "Accès non autorisé" }, { status: 401 });
+  }
+
+  const session = await prisma.session.findUnique({
+    where: { id: params.id },
+    include: { module: { select: { professorId: true } } },
+  });
+  if (!session) {
+    return NextResponse.json({ error: "Séance introuvable." }, { status: 404 });
+  }
+  if (!canAccessModule(admin, session.module)) {
+    return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+  }
+
   const { identifier, firstName, lastName, status = "PRESENT", note } = await req.json();
   const cleanId = String(identifier || "").trim().toUpperCase();
 

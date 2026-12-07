@@ -50,7 +50,7 @@ export default function SessionDetailsPage() {
     title: string;
     date: string;
     isActive: boolean;
-    module: { id: string; name: string };
+    module: { id: string; name: string; promo?: "M1" | "M2"; professor?: { name: string } | null };
     attendances: AttendanceRow[];
     absents: StudentRow[];
     totalRoster: number;
@@ -61,10 +61,17 @@ export default function SessionDetailsPage() {
   const [lastName, setLastName] = useState("");
   const [manualStatus, setManualStatus] = useState<"PRESENT" | "JUSTIFIED">("PRESENT");
   const [note, setNote] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/sessions/${id}`, { cache: "no-store" });
-    if (res.ok) setSession(await res.json());
+    if (res.ok) {
+      setLoadError(null);
+      setSession(await res.json());
+    } else {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setLoadError(d.error || "Accès refusé ou séance introuvable.");
+    }
   }, [id]);
 
   useEffect(() => {
@@ -117,6 +124,22 @@ export default function SessionDetailsPage() {
   const inputCls =
     "px-3.5 py-2.5 rounded-2xl text-sm bg-[#F4F6FA] dark:bg-[#171722] border border-zinc-200 dark:border-white/[0.08] text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-[#1245D6] outline-none";
 
+  if (loadError) {
+    return (
+      <AdminShell title="Détails de la séance">
+        <div className="p-10 text-center space-y-4">
+          <p className="text-sm font-semibold text-red-600 dark:text-red-400">{loadError}</p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1245D6] text-white text-xs font-bold"
+          >
+            <ArrowLeft className="w-4 h-4" /> Retour au tableau de bord
+          </Link>
+        </div>
+      </AdminShell>
+    );
+  }
+
   if (!session) {
     return (
       <AdminShell title="Détails de la séance">
@@ -132,7 +155,7 @@ export default function SessionDetailsPage() {
   return (
     <AdminShell
       title={session.title}
-      subtitle={`${session.module.name} • ${new Date(session.date).toLocaleDateString("fr-FR")}`}
+      subtitle={`${session.module.promo ? `[${session.module.promo}] ` : ""}${session.module.name} • ${new Date(session.date).toLocaleDateString("fr-FR")}`}
       livePresentCount={session.attendances.length}
       liveTotalRoster={session.totalRoster}
       headerRight={

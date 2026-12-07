@@ -5,6 +5,8 @@ import Link from "next/link";
 
 interface ProjectorStudent {
   cne: string;
+  apogee?: string | null;
+  promo?: "M1" | "M2";
   firstName: string;
   lastName: string;
   present: boolean;
@@ -14,6 +16,9 @@ interface ProjectorStudent {
 interface ActiveSession {
   id: string;
   title: string;
+  moduleCode?: string | null;
+  promo?: "M1" | "M2";
+  professorName?: string | null;
   code: string;
   qrPayload: string;
   startedAt?: string;
@@ -60,7 +65,7 @@ function getInitials(firstName: string, lastName: string) {
   );
 }
 
-export default function ProjectorView() {
+export default function ProjectorView({ sessionId: initialSessionId }: { sessionId?: string } = {}) {
   const [data, setData] = useState<ProjectorData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +93,8 @@ export default function ProjectorView() {
   // Fetch projector state
   const fetchState = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/projector", { cache: "no-store" });
+      const url = initialSessionId ? `/api/admin/projector?sessionId=${encodeURIComponent(initialSessionId)}` : "/api/admin/projector";
+      const res = await fetch(url, { cache: "no-store" });
       if (res.status === 401 || res.status === 403) {
         window.location.href = "/admin";
         return;
@@ -144,7 +150,7 @@ export default function ProjectorView() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [initialSessionId]);
 
   // Poll every 2.5s only while tab is visible
   useEffect(() => {
@@ -288,10 +294,17 @@ export default function ProjectorView() {
       {/* LEFT COLUMN (~38%): STRICTLY ISOLATED, UNTOUCHABLE QR CODE ZONE */}
       <aside className="w-full lg:w-[38%] xl:w-[36%] shrink-0 h-auto lg:h-full bg-[#0B1221] border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col justify-between p-6 xl:p-8 z-20">
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#1D4ED8] text-white text-xs font-bold tracking-wider uppercase">
-              Master B&amp;Q
-            </span>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#1D4ED8] text-white text-xs font-bold tracking-wider uppercase">
+                Master B&amp;Q
+              </span>
+              {data.activeSession.promo && (
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/10 text-[#93C5FD] text-xs font-bold tracking-wider uppercase border border-white/10">
+                  {data.activeSession.promo === "M1" ? "M1 • Promo 21" : "M2 • Promo 20"}
+                </span>
+              )}
+            </div>
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D9F94B]/15 text-[#D9F94B] text-xs font-bold tracking-wider uppercase">
               <span className="h-2 w-2 rounded-full bg-[#D9F94B] animate-pulse" />
               Live
@@ -300,6 +313,11 @@ export default function ProjectorView() {
           <h1 className="text-xl xl:text-2xl font-bold tracking-tight leading-snug line-clamp-2">
             {data.activeSession.title}
           </h1>
+          {data.activeSession.professorName && (
+            <p className="text-xs font-medium text-[#93C5FD]/90">
+              Coordinateur : {data.activeSession.professorName}
+            </p>
+          )}
         </div>
 
         <div className="my-4 flex flex-col items-center justify-center">

@@ -7,6 +7,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum PromoLevel {
+  M1
+  M2
+}
+
 enum AttendanceMethod {
   QR_SCAN
   MANUAL_CODE
@@ -24,12 +29,13 @@ model Admin {
   passwordHash String
   name         String
   role         String   @default("PROF") // ADMIN | PROF
+  modules      Module[]
   createdAt    DateTime @default(now())
 }
 
 model AppConfig {
   id             String  @id @default("default")
-  masterTitle    String  @default("Master Biotechnologie & Qualité (B&Q) — Promo 20")
+  masterTitle    String  @default("Master Biotechnologie & Qualité (B&Q) — FSBM Casablanca")
   masterLogoUrl  String  @default("/logos/master-bq.png")
   facultyLogoUrl String  @default("/logos/fsbm.png")
   strictRoster   Boolean @default(true)
@@ -40,6 +46,7 @@ model Student {
   id          String       @id @default(cuid())
   cne         String       @unique
   apogee      String?      @unique
+  promo       PromoLevel   @default(M2)
   firstName   String
   lastName    String
   email       String?
@@ -47,15 +54,23 @@ model Student {
   institution String?
   attendances Attendance[]
   createdAt   DateTime     @default(now())
+
+  @@index([promo])
 }
 
 model Module {
-  id        String    @id @default(cuid())
-  name      String
-  code      String?
-  semester  String?
-  sessions  Session[]
-  createdAt DateTime  @default(now())
+  id          String     @id @default(cuid())
+  name        String
+  code        String?
+  semester    String?
+  promo       PromoLevel @default(M2)
+  professorId String?
+  professor   Admin?     @relation(fields: [professorId], references: [id], onDelete: SetNull)
+  sessions    Session[]
+  createdAt   DateTime   @default(now())
+
+  @@index([promo])
+  @@index([professorId])
 }
 
 model Session {

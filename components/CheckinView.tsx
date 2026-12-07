@@ -225,6 +225,9 @@ class QrScannerErrorBoundary extends Component<
 
 interface CheckinSuccessState {
   cne: string;
+  promo?: "M1" | "M2" | null;
+  moduleName?: string;
+  sessionTitle?: string;
   firstName: string;
   lastName: string;
   checkedInAt: string;
@@ -245,6 +248,7 @@ export function CheckinView() {
   );
 
   const [verifiedStudent, setVerifiedStudent] = useState(false);
+  const [verifiedPromo, setVerifiedPromo] = useState<"M1" | "M2" | null>(null);
   const lastAutoFilledCneRef = useRef<string>("");
 
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
@@ -312,6 +316,7 @@ export function CheckinView() {
     const clean = cne.trim().toUpperCase();
     if (clean.length < 4) {
       setVerifiedStudent(false);
+      setVerifiedPromo(null);
       return;
     }
 
@@ -323,12 +328,14 @@ export function CheckinView() {
         if (!res.ok) return;
         const student = (await res.json()) as {
           cne: string;
+          promo?: "M1" | "M2";
           firstName: string;
           lastName: string;
         } | null;
 
         if (student) {
           setVerifiedStudent(true);
+          setVerifiedPromo(student.promo ?? null);
           if (lastAutoFilledCneRef.current !== clean) {
             setFirstName(student.firstName);
             setLastName(student.lastName);
@@ -336,6 +343,7 @@ export function CheckinView() {
           }
         } else {
           setVerifiedStudent(false);
+          setVerifiedPromo(null);
         }
       } catch {
         // Ignore transient lookup failures
@@ -402,6 +410,9 @@ export function CheckinView() {
           message?: string;
           error?: string;
           identifier?: string;
+          promo?: "M1" | "M2";
+          moduleName?: string;
+          sessionTitle?: string;
           studentName?: string;
           checkedInAt?: string;
         };
@@ -428,6 +439,9 @@ export function CheckinView() {
           }
           setSuccessData({
             cne: (data.identifier || finalCne).toUpperCase(),
+            promo: data.promo ?? verifiedPromo,
+            moduleName: data.moduleName,
+            sessionTitle: data.sessionTitle,
             firstName: finalFirst,
             lastName: finalLast,
             checkedInAt: data.checkedInAt || new Date().toISOString(),
@@ -580,11 +594,13 @@ export function CheckinView() {
 
         <AttendanceTicket
           cne={successData.cne}
+          promo={successData.promo}
           firstName={successData.firstName}
           lastName={successData.lastName}
           status="PRESENT"
           checkedInAt={successData.checkedInAt}
-          moduleName={config.masterTitle}
+          moduleName={successData.moduleName || config.masterTitle}
+          sessionTitle={successData.sessionTitle}
           method={successData.method}
         />
 
@@ -729,7 +745,7 @@ export function CheckinView() {
                       {verifiedStudent && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D9F94B] text-zinc-950 text-[10px] font-bold">
                           <ShieldCheck className="w-3 h-3" strokeWidth={2.2} />
-                          Promo B&amp;Q
+                          {verifiedPromo ? (verifiedPromo === "M1" ? "M1 • Promo 21" : "M2 • Promo 20") : "Promo B&Q"}
                         </span>
                       )}
                     </div>

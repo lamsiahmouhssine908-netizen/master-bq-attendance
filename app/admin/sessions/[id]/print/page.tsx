@@ -10,7 +10,7 @@ interface PrintSessionData {
   title: string;
   date: string;
   masterTitle: string;
-  module: { name: string; code: string | null };
+  module: { name: string; code: string | null; promo?: "M1" | "M2"; professor?: { name: string } | null };
   attendances: {
     identifier: string;
     status: "PRESENT" | "JUSTIFIED";
@@ -28,12 +28,34 @@ interface PrintSessionData {
 export default function PrintAttendanceSheetPage() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<PrintSessionData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/sessions/${id}`)
-      .then((r) => r.json())
-      .then(setData);
+    fetch(`/api/sessions/${id}`, { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          setLoadError(d.error || "Accès refusé ou séance introuvable.");
+          return;
+        }
+        setData(d);
+      })
+      .catch(() => setLoadError("Erreur de connexion au serveur."));
   }, [id]);
+
+  if (loadError) {
+    return (
+      <div className="p-10 text-center space-y-4">
+        <p className="text-sm font-semibold text-red-600">{loadError}</p>
+        <Link
+          href="/admin"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1245D6] text-white text-sm font-semibold"
+        >
+          <ArrowLeft className="w-4 h-4" /> Retour au tableau de bord
+        </Link>
+      </div>
+    );
+  }
 
   if (!data) {
     return (
@@ -81,7 +103,7 @@ export default function PrintAttendanceSheetPage() {
               Feuille de Présence Officielle
             </p>
             <p className="text-base font-bold text-[#09090D]">
-              {data.module.name} {data.module.code ? `(${data.module.code})` : ""} — {data.title}
+              {data.module.promo ? `[${data.module.promo}] ` : ""}{data.module.name} {data.module.code ? `(${data.module.code})` : ""} — {data.title}
             </p>
           </div>
           <div className="text-right text-xs space-y-0.5 text-slate-700">

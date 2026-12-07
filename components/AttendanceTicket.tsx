@@ -16,6 +16,8 @@ import { StudentAvatar } from "@/components/StudentAvatar";
 
 export interface AttendanceTicketProps {
   cne: string;
+  apogee?: string | null;
+  promo?: "M1" | "M2" | null;
   firstName: string;
   lastName: string;
   status?: "PRESENT" | "JUSTIFIED";
@@ -40,6 +42,8 @@ function buildBarcodeBars(seed: string): number[] {
 
 export function AttendanceTicket({
   cne,
+  apogee,
+  promo,
   firstName,
   lastName,
   status = "PRESENT",
@@ -155,7 +159,7 @@ export function AttendanceTicket({
               Pass Vérifié
             </span>
             <span className="text-[11px] font-medium text-blue-100 truncate">
-              Master B&amp;Q • FSBM
+              Master B&amp;Q{promo ? ` • ${promo === "M1" ? "M1 (Promo 21)" : "M2 (Promo 20)"}` : " • FSBM"}
             </span>
           </div>
           {onClose && (
@@ -176,6 +180,7 @@ export function AttendanceTicket({
           <div className="px-6 pt-6 pb-5 flex flex-col items-center text-center">
             <StudentAvatar
               cne={normalizedCne}
+              apogee={apogee}
               firstName={firstName}
               lastName={lastName}
               size="ticket"

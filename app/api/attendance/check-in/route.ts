@@ -36,7 +36,6 @@ export async function POST(req: Request) {
       req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     const userAgent = req.headers.get("user-agent") || "unknown";
 
-    // Allow 30+ students sharing campus Wi-Fi NAT to check in during a burst
     const ipAllowed = await checkRateLimit(`checkin:ip:${ipAddress}`, 80, 60_000);
     if (!ipAllowed) {
       return NextResponse.json(
@@ -77,7 +76,6 @@ export async function POST(req: Request) {
       screenResolution,
     } = parsed.data;
 
-    // Tight per-device rate limit to prevent brute-force without blocking classmates
     const deviceAllowed = await checkRateLimit(
       `checkin:dev:${deviceFingerprint}`,
       10,
@@ -91,8 +89,14 @@ export async function POST(req: Request) {
     }
 
     const activeSessions = sessionId
-      ? await prisma.session.findMany({ where: { id: sessionId, isActive: true } })
-      : await prisma.session.findMany({ where: { isActive: true } });
+      ? await prisma.session.findMany({
+          where: { id: sessionId, isActive: true },
+          include: { module: true },
+        })
+      : await prisma.session.findMany({
+          where: { isActive: true },
+          include: { module: true },
+        });
 
     const matchedSession = activeSessions.find((s) =>
       verifyRotatingCode(s.secretKey, code, s.rotationSeconds)
@@ -125,9 +129,29 @@ export async function POST(req: Request) {
       );
     }
 
+    // Strict promo alignment guard (M1 cannot check into M2 session and vice-versa)
+    if (
+      config?.strictRoster &&
+      officialStudent &&
+      officialStudent.promo !== matchedSession.module.promo
+    ) {
+      const studentPromoLabel =
+        officialStudent.promo === "M1" ? "M1 (Promo 21)" : "M2 (Promo 20)";
+      const sessionPromoLabel =
+        matchedSession.module.promo === "M1" ? "M1 (Promo 21)" : "M2 (Promo 20)";
+      return NextResponse.json(
+        {
+          error: `Vous êtes inscrit(e) en ${studentPromoLabel}, mais cette séance concerne la promotion ${sessionPromoLabel}.`,
+        },
+        { status: 403 }
+      );
+    }
+
     const canonicalIdentifier = (
       officialStudent ? officialStudent.cne : rawId
-    ).trim().toUpperCase();
+    )
+      .trim()
+      .toUpperCase();
 
     const cookieStore = cookies();
     let deviceCookieId = cookieStore.get("__att_dev")?.value;
@@ -136,7 +160,6 @@ export async function POST(req: Request) {
         where: { sessionId: matchedSession.id, deviceCookieId },
       });
       if (existingByCookie) {
-        // Idempotent response if the exact same student double-submitted on the same device
         if (existingByCookie.identifier.toUpperCase() === canonicalIdentifier) {
           return NextResponse.json({
             success: true,
@@ -144,6 +167,9 @@ export async function POST(req: Request) {
             message: "Présence déjà enregistrée !",
             studentName: `${existingByCookie.firstName} ${existingByCookie.lastName}`,
             identifier: existingByCookie.identifier,
+            promo: officialStudent?.promo ?? matchedSession.module.promo,
+            moduleName: matchedSession.module.name,
+            sessionTitle: matchedSession.title,
             checkedInAt: existingByCookie.checkedInAt,
           });
         }
@@ -196,6 +222,9 @@ export async function POST(req: Request) {
         message: "Présence enregistrée avec succès !",
         studentName: `${attendance.firstName} ${attendance.lastName}`,
         identifier: attendance.identifier,
+        promo: officialStudent?.promo ?? matchedSession.module.promo,
+        moduleName: matchedSession.module.name,
+        sessionTitle: matchedSession.title,
         checkedInAt: attendance.checkedInAt,
       });
 
@@ -218,7 +247,6 @@ export async function POST(req: Request) {
           ? rawTarget.join(",")
           : String(rawTarget || "");
 
-        // Check if this exact student already checked in (concurrent double-tap)
         const existingStudentAttendance = await prisma.attendance.findFirst({
           where: {
             sessionId: matchedSession.id,
@@ -233,6 +261,9 @@ export async function POST(req: Request) {
             message: "Présence déjà enregistrée !",
             studentName: `${existingStudentAttendance.firstName} ${existingStudentAttendance.lastName}`,
             identifier: existingStudentAttendance.identifier,
+            promo: officialStudent?.promo ?? matchedSession.module.promo,
+            moduleName: matchedSession.module.name,
+            sessionTitle: matchedSession.title,
             checkedInAt: existingStudentAttendance.checkedInAt,
           });
         }

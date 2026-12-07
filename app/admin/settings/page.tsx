@@ -24,7 +24,7 @@ interface AdminUser {
 
 export default function SettingsPage() {
   const [config, setConfig] = useState({
-    masterTitle: "Master Biotechnologie & Qualité (B&Q) — Promo 20",
+    masterTitle: "Master Biotechnologie & Qualité (B&Q) — FSBM Casablanca",
     strictRoster: true,
     maxAbsences: 3,
   });
@@ -216,6 +216,7 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {isAdmin && (
       <form
         onSubmit={saveConfig}
         className="bg-white dark:bg-[#111118] p-6 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] space-y-4"
@@ -282,6 +283,7 @@ export default function SettingsPage() {
           Enregistrer les paramètres
         </button>
       </form>
+      )}
 
       <form
         onSubmit={changePassword}

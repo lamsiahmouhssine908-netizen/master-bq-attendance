@@ -17,9 +17,21 @@ export async function GET() {
   const current = await getCurrentAdmin();
   if (!current) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // Only Coordinator (ADMIN) sees the full list of professor accounts
+  if (current.role !== "ADMIN") {
+    return NextResponse.json({ current, admins: [] });
+  }
+
   const admins = await prisma.admin.findMany({
-    select: { id: true, name: true, email: true, role: true, createdAt: true },
-    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      createdAt: true,
+      _count: { select: { modules: true } },
+    },
+    orderBy: [{ role: "asc" }, { name: "asc" }],
   });
   return NextResponse.json({ current, admins });
 }
@@ -27,12 +39,18 @@ export async function GET() {
 export async function POST(req: Request) {
   const current = await getCurrentAdmin();
   if (current?.role !== "ADMIN") {
-    return NextResponse.json({ error: "Seul le coordinateur (ADMIN) peut ajouter un compte." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Seul le coordinateur (ADMIN) peut ajouter un compte." },
+      { status: 403 }
+    );
   }
 
   const parsed = CreateAdminSchema.safeParse(await req.json());
   if (!parsed.success) {
-    return NextResponse.json({ error: "Données invalides (mot de passe : 8 caractères minimum)." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Données invalides (mot de passe : 8 caractères minimum)." },
+      { status: 400 }
+    );
   }
 
   try {
@@ -58,7 +76,10 @@ export async function PATCH(req: Request) {
 
   const { currentPassword, newPassword } = await req.json();
   if (!newPassword || String(newPassword).length < 8) {
-    return NextResponse.json({ error: "Le nouveau mot de passe doit contenir au moins 8 caractères." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Le nouveau mot de passe doit contenir au moins 8 caractères." },
+      { status: 400 }
+    );
   }
 
   const admin = await prisma.admin.findUnique({ where: { id: current.sub } });
