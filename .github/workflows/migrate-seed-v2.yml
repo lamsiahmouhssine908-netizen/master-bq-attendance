@@ -1,0 +1,29 @@
+name: Push V2 Prisma Schema and Seed Neon
+on:
+  push:
+    branches:
+      - feat/v2-multi-promo-profs
+    paths:
+      - .github/workflows/migrate-seed-v2.yml
+jobs:
+  migrate-and-seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/v2-multi-promo-profs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Push Prisma schema and run V2 seed
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "ERROR: DATABASE_URL secret is empty."
+            exit 1
+          fi
+          npm install --no-audit --no-fund
+          npx prisma generate
+          npx prisma db push
+          npx tsx prisma/seed.ts
