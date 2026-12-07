@@ -485,6 +485,4 @@ jobs:
 
           git add -A
           git commit -m "feat(pwa): add manifest, icons, service worker, and install prompt"
-          git push origin feat/pwa      - .github/workflows/apply-pwa.yml
-permissions:
-  contents: write
+          git push origin feat/pwa   
