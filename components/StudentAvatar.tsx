@@ -7,6 +7,7 @@ export type StudentAvatarSize = "xs" | "sm" | "md" | "lg" | "xl" | "ticket";
 
 interface StudentAvatarProps {
   cne?: string | null;
+  apogee?: string | null;
   firstName?: string | null;
   lastName?: string | null;
   size?: StudentAvatarSize;
@@ -51,6 +52,7 @@ function pickPalette(seed: string): string {
 
 export function StudentAvatar({
   cne,
+  apogee,
   firstName,
   lastName,
   size = "md",
@@ -58,12 +60,18 @@ export function StudentAvatar({
   className = "",
 }: StudentAvatarProps) {
   const normalizedCne = (cne || "").trim().toUpperCase();
-  const [imgError, setImgError] = useState(false);
+  const normalizedApogee = (apogee || "").trim().toUpperCase();
 
-  // Reset fallback state cleanly whenever the student CNE changes
+  const candidates = [normalizedCne, normalizedApogee].filter(
+    (v, idx, arr) => v.length >= 4 && arr.indexOf(v) === idx
+  );
+  const candidateKey = candidates.join("|");
+
+  const [candidateIdx, setCandidateIdx] = useState(0);
+
   useEffect(() => {
-    setImgError(false);
-  }, [normalizedCne]);
+    setCandidateIdx(0);
+  }, [candidateKey]);
 
   const shapeClass =
     shape === "rounded"
@@ -73,22 +81,22 @@ export function StudentAvatar({
       : "rounded-full";
 
   const sizeClass = SIZE_CLASSES[size];
-  const initials = computeInitials(firstName, lastName, normalizedCne);
-  const gradient = pickPalette(normalizedCne || `${firstName || ""}${lastName || ""}` || "BQ");
+  const initials = computeInitials(firstName, lastName, normalizedCne || normalizedApogee);
+  const gradient = pickPalette(normalizedCne || normalizedApogee || `${firstName || ""}${lastName || ""}` || "BQ");
   const fullName = `${firstName || ""} ${lastName || ""}`.trim() || normalizedCne || "Étudiant";
 
-  const showImage = Boolean(normalizedCne && normalizedCne.length >= 4 && !imgError);
+  const activeKey = candidates[candidateIdx];
 
   return (
     <div
       className={`relative shrink-0 overflow-hidden select-none bg-gradient-to-br ${gradient} text-white font-bold flex items-center justify-center ring-2 ring-white/80 dark:ring-white/15 shadow-sm ${sizeClass} ${shapeClass} ${className}`}
       aria-label={fullName}
     >
-      {showImage ? (
+      {activeKey ? (
         <img
-          src={`/avatars/${encodeURIComponent(normalizedCne)}.jpg`}
+          src={`/avatars/${encodeURIComponent(activeKey)}.jpg`}
           alt={fullName}
-          onError={() => setImgError(true)}
+          onError={() => setCandidateIdx((i) => i + 1)}
           loading="lazy"
           decoding="async"
           className="w-full h-full object-cover object-top"

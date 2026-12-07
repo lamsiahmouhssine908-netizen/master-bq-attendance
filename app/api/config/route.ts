@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { getCurrentAdmin } from "@/lib/auth";
+import { isCoordinator } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,14 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
+  const admin = await getCurrentAdmin();
+  if (!isCoordinator(admin)) {
+    return NextResponse.json(
+      { error: "Seul le coordinateur (ADMIN) peut modifier la configuration globale." },
+      { status: 403 }
+    );
+  }
+
   const parsed = ConfigSchema.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "Paramètres invalides." }, { status: 400 });

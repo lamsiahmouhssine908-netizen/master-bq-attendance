@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 
   const student = await prisma.student.findFirst({
     where: { OR: [{ cne: cleanId }, { apogee: cleanId }] },
-    select: { cne: true, apogee: true, firstName: true, lastName: true },
+    select: { cne: true, apogee: true, promo: true, firstName: true, lastName: true },
   });
 
   return NextResponse.json(student);

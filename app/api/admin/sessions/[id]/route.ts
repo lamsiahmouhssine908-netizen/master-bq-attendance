@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/auth";
+import { canAccessModule } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -31,13 +32,20 @@ export async function DELETE(
   try {
     const existing = await prisma.session.findUnique({
       where: { id: sessionId },
-      select: { id: true },
+      include: { module: { select: { professorId: true } } },
     });
 
     if (!existing) {
       return NextResponse.json(
         { error: "Séance introuvable." },
         { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (!canAccessModule(admin, existing.module)) {
+      return NextResponse.json(
+        { error: "Vous ne pouvez supprimer que vos propres séances." },
+        { status: 403, headers: NO_STORE_HEADERS }
       );
     }
 

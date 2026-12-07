@@ -12,7 +12,7 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "Master B&Q – Gestion de Présence | FSBM",
   description:
-    "Système intelligent de gestion des présences – Master Biotechnologie & Qualité (Promo 20) – FSBM Université Hassan II de Casablanca",
+    "Système intelligent de gestion des présences – Master Biotechnologie & Qualité (M1 & M2) – FSBM Université Hassan II de Casablanca",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

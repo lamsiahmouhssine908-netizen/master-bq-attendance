@@ -11,6 +11,8 @@ interface LiveData {
   sessionId: string;
   masterTitle: string;
   moduleName: string;
+  promo?: "M1" | "M2";
+  professorName?: string | null;
   sessionTitle: string;
   code: string;
   qrPayload: string;
@@ -115,7 +117,7 @@ export default function ProjectorPage() {
       <div className="relative max-w-6xl w-full mx-auto space-y-4">
         <BrandLogos
           title={data.moduleName}
-          subtitle={`${data.sessionTitle} • ${data.masterTitle}`}
+          subtitle={`${data.promo ? `${data.promo === "M1" ? "M1 (Promo 21)" : "M2 (Promo 20)"} • ` : ""}${data.sessionTitle}${data.professorName ? ` • ${data.professorName}` : ""}`}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white/90 dark:bg-[#111118]/90 backdrop-blur border border-slate-200 dark:border-white/[0.08] px-4 py-2.5 rounded-2xl">

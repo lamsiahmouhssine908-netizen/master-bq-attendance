@@ -12,7 +12,7 @@ interface BrandLogosProps {
 
 export function BrandLogos({
   title = "Master Biotechnologie & Qualité (B&Q)",
-  subtitle = "20ème Promotion 2025-2026 • FSBM — Université Hassan II de Casablanca",
+  subtitle = "FSBM — Université Hassan II de Casablanca",
   forceMode = "auto",
   compact = false,
 }: BrandLogosProps) {

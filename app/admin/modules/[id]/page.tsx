@@ -23,7 +23,7 @@ interface MatrixRow {
 }
 
 interface ReportData {
-  module: { id: string; name: string; code: string | null };
+  module: { id: string; name: string; code: string | null; promo?: "M1" | "M2"; professor?: { name: string } | null };
   sessionsList: { id: string; title: string; date: string }[];
   totalSessions: number;
   maxAbsences: number;
@@ -33,13 +33,28 @@ interface ReportData {
 export default function ModuleMatrixPage() {
   const { id } = useParams<{ id: string }>();
   const [report, setReport] = useState<ReportData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [onlyRisk, setOnlyRisk] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/modules/${id}/report`)
-      .then((r) => r.json())
-      .then(setReport);
+    let active = true;
+    fetch(`/api/modules/${id}/report`, { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!active) return;
+        if (!r.ok) {
+          setLoadError(d.error || "Accès refusé ou module introuvable.");
+          return;
+        }
+        setReport(d);
+      })
+      .catch(() => {
+        if (active) setLoadError("Erreur de connexion au serveur.");
+      });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   function exportMatrixExcel() {
@@ -47,6 +62,7 @@ export default function ModuleMatrixPage() {
     const rows = report.matrix.map((m, idx) => {
       const base: Record<string, string | number> = {
         "#": idx + 1,
+        Promo: report.module.promo || "M2",
         CNE: m.cne,
         Apogée: m.apogee || "—",
         Nom: m.lastName,
@@ -66,7 +82,24 @@ export default function ModuleMatrixPage() {
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Assiduité");
-    XLSX.writeFile(wb, `Matrice_${report.module.name.replace(/\s+/g, "_")}.xlsx`);
+    const safeName = `Matrice_${report.module.promo || "BQ"}_${report.module.name}`.replace(/[^a-zA-Z0-9À-ÿ_-]+/g, "_").replace(/_+/g, "_").slice(0, 120);
+    XLSX.writeFile(wb, `${safeName}.xlsx`);
+  }
+
+  if (loadError) {
+    return (
+      <AdminShell title="Matrice d'assiduité">
+        <div className="p-10 text-center space-y-4">
+          <p className="text-sm font-semibold text-red-600 dark:text-red-400">{loadError}</p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1245D6] text-white text-xs font-bold"
+          >
+            <ArrowLeft className="w-4 h-4" /> Retour au tableau de bord
+          </Link>
+        </div>
+      </AdminShell>
+    );
   }
 
   if (!report) {
@@ -94,7 +127,7 @@ export default function ModuleMatrixPage() {
   return (
     <AdminShell
       title={report.module.name}
-      subtitle={`Matrice d'assiduité • ${report.totalSessions} séance(s)`}
+      subtitle={`${report.module.promo === 'M1' ? 'M1 (Promo 21)' : 'M2 (Promo 20)'}${report.module.professor?.name ? ` • ${report.module.professor.name}` : ''} • ${report.totalSessions} séance(s)`}
       headerRight={
         <div className="flex items-center gap-2">
           <Link

@@ -48,18 +48,27 @@ export function AdminShell({
     id: string;
     title: string;
     presentCount: number;
+    promo?: "M1" | "M2";
   } | null>(null);
-  const [fetchedTotalRoster, setFetchedTotalRoster] = useState<number>(30);
+  const [fetchedTotalRoster, setFetchedTotalRoster] = useState<number>(60);
+  const [currentUser, setCurrentUser] = useState<{
+    name: string;
+    role: string;
+  } | null>(null);
 
   useEffect(() => {
     fetch("/api/sessions", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
+        if (d.currentUser) {
+          setCurrentUser({ name: d.currentUser.name, role: d.currentUser.role });
+        }
         const sessions = (d.sessions || []) as Array<{
           id: string;
           title: string;
           isActive: boolean;
+          module?: { promo?: "M1" | "M2" };
           _count?: { attendances: number };
         }>;
         const target = sessions.find((s) => s.isActive) || sessions[0];
@@ -68,9 +77,12 @@ export function AdminShell({
             id: target.id,
             title: target.title,
             presentCount: target._count?.attendances ?? 0,
+            promo: target.module?.promo,
           });
         }
-        if (typeof d.totalRoster === "number") {
+        if (target?.module?.promo && d.rosterCounts) {
+          setFetchedTotalRoster(d.rosterCounts[target.module.promo] ?? d.totalRoster ?? 30);
+        } else if (typeof d.totalRoster === "number") {
           setFetchedTotalRoster(d.totalRoster);
         }
       })
@@ -117,7 +129,7 @@ export function AdminShell({
         pillBgClass: "bg-amber-100",
         isActive: pathname.includes("/project"),
         onSelect: () =>
-          router.push(liveSession ? `/admin/sessions/${liveSession.id}/project` : "/admin"),
+          router.push(liveSession ? `/admin/projector?sessionId=${liveSession.id}` : "/admin/projector"),
       },
       {
         id: "checkin",
@@ -202,6 +214,11 @@ export function AdminShell({
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              {currentUser && (
+                <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-white text-xs font-semibold">
+                  {currentUser.role === "ADMIN" ? "Coordinateur" : currentUser.name}
+                </span>
+              )}
               {/* Live Present Counter Pill (#D9F94B) */}
               <div
                 className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#D9F94B] text-zinc-950 text-xs font-bold shadow-sm"
