@@ -260,6 +260,7 @@ export function CheckinView() {
   );
 
   const isProcessingScanRef = useRef(false);
+  const isSubmittingRef = useRef(false);
   const cneRef = useRef(cne);
   const firstNameRef = useRef(firstName);
   const lastNameRef = useRef(lastName);
@@ -356,7 +357,8 @@ export function CheckinView() {
       const finalCne = (cneOverride ?? cne ?? "").trim().toUpperCase();
       const finalFirst = (firstNameOverride ?? firstName ?? "").trim();
       const finalLast = (lastNameOverride ?? lastName ?? "").trim();
-      const finalCode = (codeToSubmit ?? "").trim();
+      if (isSubmittingRef.current) return;
+      const finalCode = (codeToSubmit ?? "").replace(/\D/g, "");
 
       if (!finalCne || !finalFirst || !finalLast) {
         setErrorMsg(
@@ -371,6 +373,7 @@ export function CheckinView() {
         return;
       }
 
+      isSubmittingRef.current = true;
       setSubmitting(true);
       setErrorMsg(null);
 
@@ -439,6 +442,7 @@ export function CheckinView() {
       } catch {
         setErrorMsg("Erreur de connexion au serveur. Veuillez réessayer.");
       } finally {
+        isSubmittingRef.current = false;
         setSubmitting(false);
         isProcessingScanRef.current = false;
       }
