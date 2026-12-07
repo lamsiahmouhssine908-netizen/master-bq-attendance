@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Image from "next/image";
 import FingerprintJS from "@fingerprintjs/fingerprintjs";
 import {
@@ -19,13 +26,40 @@ import { StudentAvatar } from "@/components/StudentAvatar";
 import { AttendanceTicket } from "@/components/AttendanceTicket";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
+const SCANNER_CONTAINER_ID = "mbq-html5-qr-reader";
+
 interface ParsedQrResult {
   cne?: string;
   code?: string;
   sessionId?: string;
 }
 
-function parseQrPayload(raw: string): ParsedQrResult {
+type Html5QrcodeLike = {
+  stop: () => Promise<void>;
+  getState?: () => number;
+  isScanning?: boolean;
+};
+
+async function safeStopScanner(instance: Html5QrcodeLike | null): Promise<void> {
+  if (!instance) return;
+  try {
+    const state =
+      typeof instance.getState === "function" ? instance.getState() : undefined;
+    // Html5QrcodeScannerState: 2 = SCANNING, 3 = PAUSED
+    const shouldStop =
+      typeof state === "number"
+        ? state === 2 || state === 3
+        : Boolean(instance.isScanning);
+    if (shouldStop) {
+      await instance.stop();
+    }
+  } catch {
+    // Safely ignore stop errors if scanner already stopped or unmounted
+  }
+}
+
+function parseQrPayload(raw: unknown): ParsedQrResult {
+  if (typeof raw !== "string") return {};
   const trimmed = raw.trim();
   if (!trimmed) return {};
 
@@ -33,28 +67,63 @@ function parseQrPayload(raw: string): ParsedQrResult {
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     try {
       const obj = JSON.parse(trimmed) as Record<string, unknown>;
-      return {
-        cne: typeof obj.cne === "string" ? obj.cne.trim().toUpperCase() : undefined,
-        code: typeof obj.code === "string" ? obj.code.trim() : undefined,
-        sessionId: typeof obj.sessionId === "string" ? obj.sessionId.trim() : undefined,
-      };
+      if (obj && typeof obj === "object") {
+        const rawCne =
+          typeof obj.cne === "string"
+            ? obj.cne
+            : typeof obj.identifier === "string"
+            ? obj.identifier
+            : undefined;
+        const rawCode =
+          typeof obj.code === "string"
+            ? obj.code
+            : typeof obj.code === "number"
+            ? String(obj.code)
+            : undefined;
+        const rawSessionId =
+          typeof obj.sessionId === "string"
+            ? obj.sessionId
+            : typeof obj.session === "string"
+            ? obj.session
+            : undefined;
+        return {
+          cne: rawCne?.trim() ? rawCne.trim().toUpperCase() : undefined,
+          code: rawCode?.trim() || undefined,
+          sessionId: rawSessionId?.trim() || undefined,
+        };
+      }
     } catch {
       // fall through
     }
   }
 
   // 2. URL payload: https://.../?cne=...&code=...&sessionId=...
-  if (/^https?:\/\//i.test(trimmed) || trimmed.includes("?cne=") || trimmed.includes("?code=")) {
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.includes("?cne=") ||
+    trimmed.includes("?code=") ||
+    trimmed.includes("?session")
+  ) {
     try {
-      const url = new URL(trimmed.startsWith("http") ? trimmed : `https://local.invalid/${trimmed}`);
-      const cne = url.searchParams.get("cne") || url.searchParams.get("identifier") || undefined;
+      const url = new URL(
+        /^https?:\/\//i.test(trimmed)
+          ? trimmed
+          : `https://local.invalid/${trimmed.replace(/^\/+/, "")}`
+      );
+      const cne =
+        url.searchParams.get("cne") ||
+        url.searchParams.get("identifier") ||
+        undefined;
       const code = url.searchParams.get("code") || undefined;
-      const sessionId = url.searchParams.get("sessionId") || url.searchParams.get("session") || undefined;
+      const sessionId =
+        url.searchParams.get("sessionId") ||
+        url.searchParams.get("session") ||
+        undefined;
       if (cne || code || sessionId) {
         return {
-          cne: cne?.trim().toUpperCase(),
-          code: code?.trim(),
-          sessionId: sessionId?.trim(),
+          cne: cne?.trim() ? cne.trim().toUpperCase() : undefined,
+          code: code?.trim() || undefined,
+          sessionId: sessionId?.trim() || undefined,
         };
       }
     } catch {
@@ -74,7 +143,9 @@ function parseQrPayload(raw: string): ParsedQrResult {
 
   // 4. Existing projector QR format: SESSION_ID:6_DIGIT_CODE
   if (trimmed.includes(":")) {
-    const [sessionId, code] = trimmed.split(":").map((p) => p.trim());
+    const lastColon = trimmed.lastIndexOf(":");
+    const sessionId = trimmed.slice(0, lastColon).trim();
+    const code = trimmed.slice(lastColon + 1).trim();
     if (code && /^\d{6}$/.test(code)) {
       return { sessionId: sessionId || undefined, code };
     }
@@ -86,6 +157,69 @@ function parseQrPayload(raw: string): ParsedQrResult {
   }
 
   return { cne: trimmed.toUpperCase() };
+}
+
+interface QrScannerErrorBoundaryProps {
+  onFallbackToForm: () => void;
+  children: ReactNode;
+}
+
+interface QrScannerErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string | null;
+}
+
+class QrScannerErrorBoundary extends Component<
+  QrScannerErrorBoundaryProps,
+  QrScannerErrorBoundaryState
+> {
+  constructor(props: QrScannerErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: null };
+  }
+
+  static getDerivedStateFromError(error: Error): QrScannerErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage:
+        error?.message || "Une erreur est survenue avec le scanner QR.",
+    };
+  }
+
+  componentDidCatch() {
+    // Handled gracefully by inline fallback UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-[22px] bg-[#F4F6FA] dark:bg-[#171722] border border-zinc-200 dark:border-white/[0.08] p-5 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-6 h-6" strokeWidth={2} />
+          </div>
+          <p className="text-sm font-bold text-zinc-950 dark:text-white">
+            Scanner QR indisponible
+          </p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+            {this.state.errorMessage ||
+              "Impossible d'utiliser le scanner sur ce navigateur. Utilisez l'onglet Formulaire."}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false, errorMessage: null });
+              this.props.onFallbackToForm();
+            }}
+            className="w-full h-12 rounded-full bg-[#D9F94B] text-zinc-950 font-bold text-sm transition hover:bg-[#cef23a]"
+          >
+            Passer au Formulaire
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
 }
 
 interface CheckinSuccessState {
@@ -105,7 +239,9 @@ export function CheckinView() {
   const [lastName, setLastName] = useState("");
   const [cne, setCne] = useState("");
   const [manualCode, setManualCode] = useState("");
-  const [scannedSessionId, setScannedSessionId] = useState<string | undefined>(undefined);
+  const [scannedSessionId, setScannedSessionId] = useState<string | undefined>(
+    undefined
+  );
 
   const [verifiedStudent, setVerifiedStudent] = useState(false);
   const lastAutoFilledCneRef = useRef<string>("");
@@ -118,10 +254,18 @@ export function CheckinView() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successData, setSuccessData] = useState<CheckinSuccessState | null>(null);
+  const [successData, setSuccessData] = useState<CheckinSuccessState | null>(
+    null
+  );
 
-  const scannerContainerId = "mbq-html5-qr-reader";
-  const scanLockedRef = useRef(false);
+  const isProcessingScanRef = useRef(false);
+  const cneRef = useRef(cne);
+  const firstNameRef = useRef(firstName);
+  const lastNameRef = useRef(lastName);
+
+  cneRef.current = cne;
+  firstNameRef.current = firstName;
+  lastNameRef.current = lastName;
 
   // Initialize browser detection, saved student profile, and FingerprintJS
   useEffect(() => {
@@ -130,9 +274,9 @@ export function CheckinView() {
       setIsInAppBrowser(true);
     }
 
-    const saved = localStorage.getItem("master_bq_student_profile");
-    if (saved) {
-      try {
+    try {
+      const saved = localStorage.getItem("master_bq_student_profile");
+      if (saved) {
         const parsed = JSON.parse(saved) as {
           identifier?: string;
           firstName?: string;
@@ -145,9 +289,9 @@ export function CheckinView() {
         }
         if (parsed.firstName) setFirstName(parsed.firstName);
         if (parsed.lastName) setLastName(parsed.lastName);
-      } catch {
-        // Ignore corrupted localStorage
       }
+    } catch {
+      // Ignore corrupted or restricted localStorage
     }
 
     FingerprintJS.load()
@@ -171,7 +315,9 @@ export function CheckinView() {
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/students/lookup?q=${encodeURIComponent(clean)}`);
+        const res = await fetch(
+          `/api/students/lookup?q=${encodeURIComponent(clean)}`
+        );
         if (!res.ok) return;
         const student = (await res.json()) as {
           cne: string;
@@ -206,17 +352,21 @@ export function CheckinView() {
       firstNameOverride?: string,
       lastNameOverride?: string
     ) => {
-      const finalCne = (cneOverride ?? cne).trim().toUpperCase();
-      const finalFirst = (firstNameOverride ?? firstName).trim();
-      const finalLast = (lastNameOverride ?? lastName).trim();
-      const finalCode = codeToSubmit.trim();
+      const finalCne = (cneOverride ?? cne ?? "").trim().toUpperCase();
+      const finalFirst = (firstNameOverride ?? firstName ?? "").trim();
+      const finalLast = (lastNameOverride ?? lastName ?? "").trim();
+      const finalCode = (codeToSubmit ?? "").trim();
 
       if (!finalCne || !finalFirst || !finalLast) {
-        setErrorMsg("Veuillez renseigner votre Prénom, Nom et CNE avant de valider.");
+        setErrorMsg(
+          "Veuillez renseigner votre Prénom, Nom et CNE avant de valider."
+        );
         return;
       }
       if (finalCode.length !== 6) {
-        setErrorMsg("Veuillez saisir ou scanner le code de séance à 6 chiffres.");
+        setErrorMsg(
+          "Veuillez saisir ou scanner le code de séance à 6 chiffres."
+        );
         return;
       }
 
@@ -225,7 +375,9 @@ export function CheckinView() {
 
       try {
         const screenResolution =
-          typeof window !== "undefined" ? `${screen.width}x${screen.height}` : undefined;
+          typeof window !== "undefined"
+            ? `${screen.width}x${screen.height}`
+            : undefined;
 
         const res = await fetch("/api/attendance/check-in", {
           method: "POST",
@@ -251,16 +403,24 @@ export function CheckinView() {
         };
 
         if (res.ok) {
-          localStorage.setItem(
-            "master_bq_student_profile",
-            JSON.stringify({
-              identifier: finalCne,
-              firstName: finalFirst,
-              lastName: finalLast,
-            })
-          );
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-            navigator.vibrate([100, 50, 100]);
+          try {
+            localStorage.setItem(
+              "master_bq_student_profile",
+              JSON.stringify({
+                identifier: finalCne,
+                firstName: finalFirst,
+                lastName: finalLast,
+              })
+            );
+          } catch {
+            // Ignore storage errors in private browsing mode
+          }
+          try {
+            if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+              navigator.vibrate([100, 50, 100]);
+            }
+          } catch {
+            // Ignore vibrate errors
           }
           setSuccessData({
             cne: (data.identifier || finalCne).toUpperCase(),
@@ -271,25 +431,30 @@ export function CheckinView() {
             message: data.message || "Présence enregistrée avec succès !",
           });
         } else {
-          setErrorMsg(data.error || "Validation refusée. Vérifiez vos informations.");
+          setErrorMsg(
+            data.error || "Validation refusée. Vérifiez vos informations."
+          );
         }
       } catch {
         setErrorMsg("Erreur de connexion au serveur. Veuillez réessayer.");
       } finally {
         setSubmitting(false);
-        scanLockedRef.current = false;
+        isProcessingScanRef.current = false;
       }
     },
     [cne, firstName, lastName, fingerprint, scannedSessionId]
   );
+
+  const submitCheckInRef = useRef(submitCheckIn);
+  submitCheckInRef.current = submitCheckIn;
 
   // Dynamically import html5-qrcode inside useEffect for SSR safety
   useEffect(() => {
     if (activeTab !== "scanner" || successData) return;
 
     let cancelled = false;
-    let html5Qr: { stop: () => Promise<void>; clear: () => void } | null = null;
-    scanLockedRef.current = false;
+    let html5Qr: Html5QrcodeLike | null = null;
+    isProcessingScanRef.current = false;
     setScannerError(null);
     setScannerReady(false);
 
@@ -300,60 +465,74 @@ export function CheckinView() {
           !window.isSecureContext ||
           !navigator.mediaDevices?.getUserMedia
         ) {
-          throw new Error("Caméra indisponible sur ce navigateur ou connexion non HTTPS.");
+          throw new Error(
+            "Caméra indisponible sur ce navigateur ou connexion non HTTPS."
+          );
         }
 
         const { Html5Qrcode } = await import("html5-qrcode");
         if (cancelled) return;
 
-        const instance = new Html5Qrcode(scannerContainerId);
+        const containerEl = document.getElementById(SCANNER_CONTAINER_ID);
+        if (!containerEl) return;
+
+        const instance = new Html5Qrcode(SCANNER_CONTAINER_ID);
         html5Qr = instance;
 
         await instance.start(
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 230, height: 230 } },
           async (decodedText) => {
-            if (scanLockedRef.current || cancelled) return;
-            scanLockedRef.current = true;
+            if (isProcessingScanRef.current || cancelled) return;
+            isProcessingScanRef.current = true;
 
-            const parsed = parseQrPayload(decodedText);
-            if (parsed.sessionId) setScannedSessionId(parsed.sessionId);
-
-            if (parsed.cne) {
-              setCne(parsed.cne);
-              setScanHint(`CNE détecté : ${parsed.cne}`);
-            }
-            if (parsed.code) {
-              setManualCode(parsed.code);
-            }
-
-            // Stop camera cleanly before transitioning or submitting
             try {
-              await instance.stop();
-              instance.clear();
-            } catch {
-              // ignore stop errors
-            }
+              const parsed = parseQrPayload(decodedText);
 
-            if (parsed.code && (parsed.cne || cne.trim()) && firstName.trim() && lastName.trim()) {
-              await submitCheckIn(
-                parsed.code,
-                "QR_SCAN",
-                parsed.sessionId,
-                parsed.cne || cne,
-                firstName,
-                lastName
-              );
-            } else {
+              // Stop camera cleanly before updating React state or unmounting container
+              await safeStopScanner(instance);
+              if (cancelled) return;
+
+              const currentCne = (cneRef.current || "").trim();
+              const currentFirst = (firstNameRef.current || "").trim();
+              const currentLast = (lastNameRef.current || "").trim();
+
+              if (parsed.sessionId) setScannedSessionId(parsed.sessionId);
+              if (parsed.cne) setCne(parsed.cne);
+              if (parsed.code) setManualCode(parsed.code);
+
+              const effectiveCne = (parsed.cne || currentCne).trim();
+
               setActiveTab("form");
-              setScanHint(
-                parsed.code
-                  ? `Code QR scanné (${parsed.code}). Complétez vos informations puis validez.`
-                  : parsed.cne
-                  ? `CNE scanné (${parsed.cne}). Saisissez le code de séance à 6 chiffres.`
-                  : "QR scanné. Vérifiez le formulaire pour valider."
-              );
-              scanLockedRef.current = false;
+
+              if (parsed.code && effectiveCne && currentFirst && currentLast) {
+                await submitCheckInRef.current(
+                  parsed.code,
+                  "QR_SCAN",
+                  parsed.sessionId,
+                  effectiveCne,
+                  currentFirst,
+                  currentLast
+                );
+              } else {
+                setScanHint(
+                  parsed.code
+                    ? `Code QR scanné (${parsed.code}). Complétez vos informations puis validez.`
+                    : parsed.cne
+                    ? `CNE scanné (${parsed.cne}). Saisissez le code de séance à 6 chiffres.`
+                    : "QR scanné. Vérifiez le formulaire pour valider."
+                );
+                isProcessingScanRef.current = false;
+              }
+            } catch (err) {
+              if (!cancelled) {
+                setScannerError(
+                  err instanceof Error
+                    ? err.message
+                    : "Erreur lors de la lecture du QR Code. Utilisez l'onglet Formulaire."
+                );
+              }
+              isProcessingScanRef.current = false;
             }
           },
           () => {
@@ -361,9 +540,12 @@ export function CheckinView() {
           }
         );
 
-        if (!cancelled) {
-          setScannerReady(true);
+        if (cancelled) {
+          await safeStopScanner(instance);
+          return;
         }
+
+        setScannerReady(true);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -379,21 +561,9 @@ export function CheckinView() {
 
     return () => {
       cancelled = true;
-      if (html5Qr) {
-        const instanceToClean = html5Qr;
-        instanceToClean
-          .stop()
-          .catch(() => {})
-          .finally(() => {
-            try {
-              instanceToClean.clear();
-            } catch {
-              // ignore clear errors
-            }
-          });
-      }
+      void safeStopScanner(html5Qr);
     };
-  }, [activeTab, successData, cne, firstName, lastName, submitCheckIn]);
+  }, [activeTab, successData]);
 
   // Show editorial AttendanceTicket immediately after successful check-in
   if (successData) {
@@ -645,51 +815,58 @@ export function CheckinView() {
               </button>
             </form>
           ) : (
-            /* Scanner QR Tab */
-            <div className="space-y-4">
-              {scannerError ? (
-                <div className="rounded-[22px] bg-[#F4F6FA] dark:bg-[#171722] border border-zinc-200 dark:border-white/[0.08] p-5 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
-                    <AlertCircle className="w-6 h-6" strokeWidth={2} />
+            /* Scanner QR Tab wrapped in Error Boundary */
+            <QrScannerErrorBoundary
+              onFallbackToForm={() => {
+                setScannerError(null);
+                setActiveTab("form");
+              }}
+            >
+              <div className="space-y-4">
+                {scannerError ? (
+                  <div className="rounded-[22px] bg-[#F4F6FA] dark:bg-[#171722] border border-zinc-200 dark:border-white/[0.08] p-5 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+                      <AlertCircle className="w-6 h-6" strokeWidth={2} />
+                    </div>
+                    <p className="text-sm font-bold text-zinc-950 dark:text-white">
+                      Caméra indisponible
+                    </p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                      {scannerError}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("form")}
+                      className="w-full h-12 rounded-full bg-[#D9F94B] text-zinc-950 font-bold text-sm transition hover:bg-[#cef23a]"
+                    >
+                      Passer au Formulaire
+                    </button>
                   </div>
-                  <p className="text-sm font-bold text-zinc-950 dark:text-white">
-                    Caméra indisponible
-                  </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                    {scannerError}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("form")}
-                    className="w-full h-12 rounded-full bg-[#D9F94B] text-zinc-950 font-bold text-sm transition hover:bg-[#cef23a]"
-                  >
-                    Passer au Formulaire
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="relative overflow-hidden rounded-[22px] bg-zinc-950 border border-zinc-200 dark:border-white/[0.1] min-h-[260px] flex items-center justify-center">
-                    <div id={scannerContainerId} className="w-full" />
-                    {!scannerReady && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80 text-xs bg-zinc-950/80">
-                        <RefreshCw className="w-5 h-5 animate-spin text-[#D9F94B]" />
-                        <span>Initialisation de la caméra...</span>
-                      </div>
-                    )}
+                ) : (
+                  <div className="space-y-3">
+                    <div className="relative overflow-hidden rounded-[22px] bg-zinc-950 border border-zinc-200 dark:border-white/[0.1] min-h-[260px] flex items-center justify-center">
+                      <div id={SCANNER_CONTAINER_ID} className="w-full" />
+                      {!scannerReady && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80 text-xs bg-zinc-950/80">
+                          <RefreshCw className="w-5 h-5 animate-spin text-[#D9F94B]" />
+                          <span>Initialisation de la caméra...</span>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-xs text-center text-zinc-500 dark:text-zinc-400">
+                      Placez le QR Code affiché au projecteur (ou votre badge CNE) dans le cadre.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("form")}
+                      className="w-full h-11 rounded-full bg-[#F4F6FA] dark:bg-[#171722] text-zinc-700 dark:text-zinc-200 font-semibold text-xs border border-zinc-200 dark:border-white/[0.08] transition hover:bg-zinc-100"
+                    >
+                      Saisir le code manuellement
+                    </button>
                   </div>
-                  <p className="text-xs text-center text-zinc-500 dark:text-zinc-400">
-                    Placez le QR Code affiché au projecteur (ou votre badge CNE) dans le cadre.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("form")}
-                    className="w-full h-11 rounded-full bg-[#F4F6FA] dark:bg-[#171722] text-zinc-700 dark:text-zinc-200 font-semibold text-xs border border-zinc-200 dark:border-white/[0.08] transition hover:bg-zinc-100"
-                  >
-                    Saisir le code manuellement
-                  </button>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            </QrScannerErrorBoundary>
           )}
 
           {/* Clear Inline Error Banner */}
