@@ -1,0 +1,62 @@
+name: Apply V2 Multi-Promo Update Pack and Verify Build
+on:
+  push:
+    branches:
+      - feat/v2-multi-promo-profs
+    paths:
+      - .github/workflows/apply-v2.yml
+permissions:
+  contents: write
+jobs:
+  apply-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/v2-multi-promo-profs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Download V2 pack, verify avatars, run tsc & build, and commit
+        env:
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+          JWT_SECRET: build_verification_secret_key_2026
+          GIT_AUTHOR_NAME: GitHub Action
+          GIT_AUTHOR_EMAIL: action@github.com
+          GIT_COMMITTER_NAME: GitHub Action
+          GIT_COMMITTER_EMAIL: action@github.com
+        run: |
+          FILE_ID="1AMIE9FsVYUzeAU6-A13OvGYjHPtiT7S-"
+          ZIP_PATH="/tmp/master-bq-v2-update-pack.zip"
+
+          curl -fSL "https://drive.usercontent.google.com/download?id=${FILE_ID}&export=download&confirm=t" -o "$ZIP_PATH" || true
+          if ! unzip -tq "$ZIP_PATH" >/dev/null 2>&1; then
+            echo "curl download was not a valid zip, falling back to gdown..."
+            pip install -q --break-system-packages gdown || pip install -q gdown
+            gdown "$FILE_ID" -O "$ZIP_PATH"
+          fi
+
+          unzip -tq "$ZIP_PATH"
+          echo "Archive verified as valid ZIP."
+
+          unzip -o "$ZIP_PATH" -d .
+          rm -f "$ZIP_PATH"
+
+          if [ -f V2_CHANGES_MANIFEST.txt ]; then
+            echo "=== V2_CHANGES_MANIFEST.txt ==="
+            cat V2_CHANGES_MANIFEST.txt
+            rm -f V2_CHANGES_MANIFEST.txt
+          fi
+
+          AVATAR_COUNT=$(find public/avatars -maxdepth 1 -type f -iname "*.jpg" | wc -l)
+          echo "AVATAR_JPG_COUNT=${AVATAR_COUNT}"
+
+          npm install --no-audit --no-fund
+          npx prisma generate
+          npx tsc --noEmit
+          npm run build
+
+          git status --short
+          git add -A
+          git commit -m "feat(v2): multi-promo M1/M2, 10 professor accounts, scoped projector & RBAC"
+          git push origin feat/v2-multi-promo-profs
