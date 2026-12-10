@@ -22,6 +22,11 @@ const BENNANI_OVERRIDE_ID = '1ePkcUVF7Xcp6LoEET787SMIyE4JKv2In';
 const BENNANI_OVERRIDE_URL = `https://drive.usercontent.google.com/download?id=${BENNANI_OVERRIDE_ID}&export=download&confirm=t`;
 const BENNANI_EXPECTED_SIZES = { full: 131329, bw: 62190 };
 
+const FSBM_BG_FILE_ID = '1Bwwf5NEpRgHUqTtPSckSOXnzTY6pPRts';
+const FSBM_BG_URL = `https://drive.usercontent.google.com/download?id=${FSBM_BG_FILE_ID}&export=download&confirm=t`;
+const FSBM_BG_EXPECTED_SIZE = 342870;
+const FSBM_BG_PATH = path.join(process.cwd(), 'public', 'images', 'fsbm-desktop-bg.webp');
+
 const BASE_DIR = path.join(process.cwd(), 'public', 'professors');
 
 function getMissingFiles() {
@@ -48,7 +53,11 @@ function isBennaniUpToDate() {
   );
 }
 
-async function downloadZip(url) {
+function isFsbmBgUpToDate() {
+  return fs.existsSync(FSBM_BG_PATH) && fs.statSync(FSBM_BG_PATH).size === FSBM_BG_EXPECTED_SIZE;
+}
+
+async function downloadBuffer(url) {
   const res = await fetch(url, {
     redirect: 'follow',
     headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -139,14 +148,14 @@ async function main() {
   const initialMissing = getMissingFiles();
   if (initialMissing.length > 0) {
     console.log(`[fetch-professor-portraits] Fetching ${initialMissing.length} missing portraits...`);
-    const baseBuf = await downloadZip(DOWNLOAD_URL);
+    const baseBuf = await downloadBuffer(DOWNLOAD_URL);
     const extracted = extractPortraitsFromZip(baseBuf);
     console.log(`[fetch-professor-portraits] Base pack extracted: ${extracted} files.`);
   }
 
   if (!isBennaniUpToDate()) {
     console.log('[fetch-professor-portraits] Applying updated Bennani portraits (full + bw)...');
-    const overrideBuf = await downloadZip(BENNANI_OVERRIDE_URL);
+    const overrideBuf = await downloadBuffer(BENNANI_OVERRIDE_URL);
     const updated = extractPortraitsFromZip(overrideBuf, new Set(['bennani']));
     if (!isBennaniUpToDate()) {
       throw new Error(`Bennani override verification failed (extracted ${updated} files).`);
@@ -156,12 +165,26 @@ async function main() {
     );
   }
 
+  if (!isFsbmBgUpToDate()) {
+    console.log('[fetch-professor-portraits] Fetching optimized FSBM desktop WebP background...');
+    const bgBuf = await downloadBuffer(FSBM_BG_URL);
+    if (bgBuf.length < 12 || bgBuf.subarray(0, 4).toString('ascii') !== 'RIFF' || bgBuf.subarray(8, 12).toString('ascii') !== 'WEBP') {
+      throw new Error('Downloaded FSBM desktop background is not a valid WebP image.');
+    }
+    fs.mkdirSync(path.dirname(FSBM_BG_PATH), { recursive: true });
+    fs.writeFileSync(FSBM_BG_PATH, bgBuf);
+    if (!isFsbmBgUpToDate()) {
+      throw new Error(`FSBM desktop background size mismatch: got ${bgBuf.length}B, expected ${FSBM_BG_EXPECTED_SIZE}B.`);
+    }
+    console.log(`[fetch-professor-portraits] FSBM desktop background verified: ${bgBuf.length}B (WebP).`);
+  }
+
   const stillMissing = getMissingFiles();
   if (stillMissing.length > 0) {
     throw new Error(`Missing portraits after extraction (${stillMissing.length}): ${stillMissing.join(', ')}`);
   }
 
-  console.log('[fetch-professor-portraits] Ready: 20/20 portraits verified.');
+  console.log('[fetch-professor-portraits] Ready: 20/20 portraits + FSBM desktop background verified.');
 }
 
 main().catch((err) => {
