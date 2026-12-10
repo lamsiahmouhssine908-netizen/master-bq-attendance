@@ -69,13 +69,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Cet e-mail existe déjà." }, { status: 409 });
   }
 }
-
 export async function PATCH(req: Request) {
   const current = await getCurrentAdmin();
-  if (!current) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!current) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const { currentPassword, newPassword } = await req.json();
-  if (!newPassword || String(newPassword).length < 8) {
+  const nextPwd = String(newPassword || "");
+  if (nextPwd.length < 8) {
     return NextResponse.json(
       { error: "Le nouveau mot de passe doit contenir au moins 8 caractères." },
       { status: 400 }
@@ -83,11 +85,17 @@ export async function PATCH(req: Request) {
   }
 
   const admin = await prisma.admin.findUnique({ where: { id: current.sub } });
-  if (!admin || !(await bcrypt.compare(String(currentPassword || ""), admin.passwordHash))) {
-    return NextResponse.json({ error: "Mot de passe actuel incorrect." }, { status: 400 });
+  if (
+    !admin ||
+    !(await bcrypt.compare(String(currentPassword || ""), admin.passwordHash))
+  ) {
+    return NextResponse.json(
+      { error: "Mot de passe actuel incorrect." },
+      { status: 400 }
+    );
   }
 
-  if (await bcrypt.compare(String(newPassword), admin.passwordHash)) {
+  if (await bcrypt.compare(nextPwd, admin.passwordHash)) {
     return NextResponse.json(
       { error: "Veuillez choisir un mot de passe différent du mot de passe actuel." },
       { status: 400 }
@@ -96,7 +104,10 @@ export async function PATCH(req: Request) {
 
   await prisma.admin.update({
     where: { id: admin.id },
-    data: { passwordHash: await bcrypt.hash(String(newPassword), 12), mustChangePassword: false) },
+    data: {
+      passwordHash: await bcrypt.hash(nextPwd, 12),
+      mustChangePassword: false,
+    },
   });
 
   return NextResponse.json({ success: true, mustChangePassword: false });
