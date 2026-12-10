@@ -1,0 +1,12 @@
+[
+  { "order": 1, "slug": "lebrazi", "firstName": "Halima", "lastName": "Lebrazi", "displayName": "Pr. Halima Lebrazi", "email": "lebrazi@master-bq.ma" },
+  { "order": 2, "slug": "tanane", "firstName": "Omar", "lastName": "Tanane", "displayName": "Pr. Omar Tanane", "email": "tanane@master-bq.ma" },
+  { "order": 3, "slug": "serghat", "firstName": "Samira", "lastName": "Serghat", "displayName": "Pr. Samira Serghat", "email": "serghat@master-bq.ma" },
+  { "order": 4, "slug": "rahim", "firstName": "Souad", "lastName": "Rahim", "displayName": "Pr. Souad Rahim", "email": "rahim@master-bq.ma" },
+  { "order": 5, "slug": "bennani", "firstName": "Houda", "lastName": "Bennani", "displayName": "Pr. Houda Bennani", "email": "bennani@master-bq.ma" },
+  { "order": 6, "slug": "adlouni", "firstName": "Ahmed", "lastName": "Adlouni", "displayName": "Pr. Ahmed Adlouni", "email": "adlouni@master-bq.ma" },
+  { "order": 7, "slug": "bouqdayr", "firstName": "Meryem", "lastName": "Bouqdayr", "displayName": "Pr. Meryem Bouqdayr", "email": "bouqdayr@master-bq.ma" },
+  { "order": 8, "slug": "mohtadi", "firstName": "Karima", "lastName": "Mohtadi", "displayName": "Pr. Karima Mohtadi", "email": "mohtadi@master-bq.ma" },
+  { "order": 9, "slug": "bouzoubaa", "firstName": "Hind", "lastName": "Bouzoubaa Cherkaoui", "displayName": "Pr. Hind Bouzoubaa Cherkaoui", "email": "bouzoubaa@master-bq.ma" },
+  { "order": 10, "slug": "kettani", "firstName": "Anass", "lastName": "Kettani", "displayName": "Pr. Anass Kettani", "email": "kettani@master-bq.ma" }
+]
