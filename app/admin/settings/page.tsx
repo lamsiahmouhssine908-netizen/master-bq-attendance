@@ -321,6 +321,7 @@ export default function SettingsPage() {
         </button>
       </form>
 
+      {isAdmin && (
       <section className="bg-white dark:bg-[#111118] p-6 rounded-2xl border border-slate-200/90 dark:border-white/[0.08] space-y-4">
         <h2 className="font-semibold text-slate-950 dark:text-white flex items-center gap-2 text-sm">
           <UserPlus className="w-4 h-4 text-blue-600 dark:text-blue-400" strokeWidth={1.7} />
@@ -456,6 +457,7 @@ export default function SettingsPage() {
           </form>
         )}
       </section>
+      )}
     </AdminShell>
   );
 }
