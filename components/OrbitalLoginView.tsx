@@ -71,7 +71,9 @@ export default function OrbitalLoginView({
   const [changeLoading, setChangeLoading] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
 
-  const wheelLockRef = useRef(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const wheelAccumRef = useRef(0);
+  const wheelCooldownUntilRef = useRef(0);
   const dragStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -92,6 +94,21 @@ export default function OrbitalLoginView({
     return () => window.removeEventListener("resize", update);
   }, []);
 
+  // Preload & decode all 20 portraits on mount so switching profiles never stalls
+  useEffect(() => {
+    if (typeof window === "undefined" || profiles.length === 0) return;
+    for (const prof of profiles) {
+      for (const variant of ["full", "bw"] as const) {
+        const img = new window.Image();
+        img.decoding = "async";
+        img.src = `/professors/${variant}/${prof.avatarSlug}.jpg`;
+        if (typeof img.decode === "function") {
+          img.decode().catch(() => {});
+        }
+      }
+    }
+  }, [profiles]);
+
   const total = profiles.length;
   const activeProfile = total > 0 ? profiles[activeIndex % total] : null;
 
@@ -102,6 +119,34 @@ export default function OrbitalLoginView({
     },
     [total]
   );
+
+  // Snappy MacBook trackpad & mouse wheel handler with delta accumulator + 220ms cooldown
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (step !== "wheel" || adminModalOpen || securityModalOpen) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now < wheelCooldownUntilRef.current) {
+        wheelAccumRef.current = 0;
+        return;
+      }
+      const delta =
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      wheelAccumRef.current += delta;
+      if (Math.abs(wheelAccumRef.current) >= 35) {
+        const dir = wheelAccumRef.current > 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        wheelCooldownUntilRef.current = now + 220;
+        stepWheel(dir);
+      }
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [step, adminModalOpen, securityModalOpen, stepWheel]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -132,21 +177,10 @@ export default function OrbitalLoginView({
 
   useEffect(() => {
     if (step === "password") {
-      const t = setTimeout(() => pwdInputRef.current?.focus(), 180);
+      const t = setTimeout(() => pwdInputRef.current?.focus(), 160);
       return () => clearTimeout(t);
     }
   }, [step]);
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (step !== "wheel" || adminModalOpen || securityModalOpen) return;
-    const now = Date.now();
-    if (now - wheelLockRef.current < 260) return;
-    const delta =
-      Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (Math.abs(delta) < 12) return;
-    wheelLockRef.current = now;
-    stepWheel(delta > 0 ? 1 : -1);
-  };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (step !== "wheel" || adminModalOpen || securityModalOpen) return;
@@ -287,13 +321,14 @@ export default function OrbitalLoginView({
   };
 
   const isMobile = viewport.width < 768;
+  const rightPanelWidth = viewport.width * 0.56;
   const orbitRadius = isMobile
     ? Math.min(viewport.width * 0.62, 245)
-    : Math.min(viewport.width * 0.36, 470);
+    : Math.min(rightPanelWidth * 0.42, 320);
   const apexTopPx = isMobile
     ? Math.round(viewport.height * 0.4)
-    : Math.round(viewport.height * 0.44) - 18;
-  const angleStepDeg = isMobile ? 39 : 36;
+    : Math.round(viewport.height * 0.36);
+  const angleStepDeg = isMobile ? 39 : 35;
 
   const modulesText = activeProfile?.modules.length
     ? activeProfile.modules.map((m) => `${m.code} (${m.promo})`).join("  –  ")
@@ -301,63 +336,35 @@ export default function OrbitalLoginView({
 
   return (
     <div
-      onWheel={handleWheel}
+      ref={containerRef}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      className="relative h-[100dvh] w-screen overflow-hidden bg-[#050811] text-white select-none"
+      className="relative h-[100dvh] w-screen overflow-hidden bg-[#070A12] text-white select-none"
     >
-      {/* Responsive Full-Color Portrait Background (Full-Bleed Mobile / Editorial Framed Desktop) */}
-      <div className="absolute inset-0 z-0 overflow-hidden">
+      {/* Mobile (< md) Full-Bleed Color Portrait Background */}
+      <div className="md:hidden absolute inset-0 z-0 overflow-hidden">
         <AnimatePresence mode="sync">
           {activeProfile && (
-            <motion.div
+            <motion.img
               key={activeProfile.avatarSlug}
-              initial={{ opacity: 0, scale: 1.04 }}
-              animate={{ opacity: 1, scale: 1 }}
+              src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
+              alt={activeProfile.displayName}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-0"
-            >
-              {/* Mobile (< md): full-bleed portrait */}
-              <img
-                src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
-                alt={activeProfile.displayName}
-                className="md:hidden absolute inset-0 h-full w-full object-cover object-[50%_20%]"
-              />
-
-              {/* Desktop (md+): blurred ambient fill + feathered natural-aspect portrait */}
-              <img
-                src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
-                alt=""
-                aria-hidden="true"
-                className="hidden md:block absolute inset-0 h-full w-full object-cover scale-110 blur-3xl brightness-[0.42] saturate-110"
-              />
-              <div className="hidden md:flex absolute inset-0 items-center justify-center pointer-events-none">
-                <img
-                  src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
-                  alt={activeProfile.displayName}
-                  className="h-full w-auto max-w-none object-contain mx-auto [mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_82%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_82%,transparent_100%)]"
-                />
-              </div>
-            </motion.div>
+              transition={{ duration: 0.28, ease: "easeOut" }}
+              className="absolute inset-0 h-full w-full object-cover object-[50%_20%] will-change-[opacity]"
+            />
           )}
         </AnimatePresence>
-
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050811]/90 via-[#050811]/30 to-[#050811]/35" />
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(circle at 50% 38%, rgba(5,8,17,0.05) 0%, rgba(5,8,17,0.68) 100%)",
-          }}
-        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070A12]/90 via-[#070A12]/30 to-[#070A12]/35" />
       </div>
 
-      {/* Minimal Top Bar */}
-      <header className="relative z-30 flex items-center justify-between px-5 sm:px-8 pt-5 sm:pt-7">
-        <div className="flex items-center gap-2.5">
+      {/* Minimal Top Bar Overlaid Above Both Panels */}
+      <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-5 sm:px-8 pt-5 sm:pt-7 pointer-events-none">
+        <div className="flex items-center gap-2.5 pointer-events-auto">
           <span className="h-2 w-2 rounded-full bg-[#D9F94B] shadow-[0_0_12px_rgba(217,249,75,0.8)]" />
-          <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em] text-white/85">
+          <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em] text-white/90 drop-shadow-sm">
             Master B&amp;Q • FSBM
           </span>
         </div>
@@ -369,306 +376,342 @@ export default function OrbitalLoginView({
             setAdminPassword("");
             setAdminModalOpen(true);
           }}
-          className="inline-flex items-center gap-2 rounded-full bg-white/[0.1] hover:bg-white/[0.18] backdrop-blur-md border border-white/20 px-3.5 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold tracking-wide text-white/95 shadow-lg transition"
+          className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/20 px-3.5 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold tracking-wide text-white/95 shadow-lg transition"
         >
           <Shield className="w-3.5 h-3.5 text-[#D9F94B]" strokeWidth={2} />
           <span>Accès Coordination</span>
         </button>
       </header>
 
-      {/* True Circular Orbital Semi-Arc Avatar Wheel */}
-      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-        {profiles.map((prof, idx) => {
-          const offset = shortestSignedOffset(idx, activeIndex, total);
-          const absOffset = Math.abs(offset);
-          if (absOffset > 3) return null;
-
-          const angleRad = (offset * angleStepDeg * Math.PI) / 180;
-          const arcX = Math.sin(angleRad) * orbitRadius;
-          const arcY = (1 - Math.cos(angleRad)) * orbitRadius;
-
-          const isCenter = offset === 0;
-          const isAdjacent = absOffset === 1;
-          const isOuter = absOffset === 2;
-
-          const avatarSize = isCenter
-            ? isMobile
-              ? 118
-              : 156
-            : isAdjacent
-            ? isMobile
-              ? 80
-              : 112
-            : isMobile
-            ? 64
-            : 88;
-
-          const ringPad = isCenter
-            ? isMobile
-              ? 14
-              : 22
-            : isAdjacent
-            ? isMobile
-              ? 8
-              : 12
-            : isMobile
-            ? 6
-            : 10;
-
-          const outerSize = avatarSize + ringPad * 2;
-          const hiddenInPasswordStep = step === "password" && !isCenter;
-          const targetOpacity = hiddenInPasswordStep
-            ? 0
-            : absOffset > 2
-            ? 0
-            : isCenter
-            ? 1
-            : isAdjacent
-            ? 0.92
-            : 0.72;
-
-          const targetScale = hiddenInPasswordStep
-            ? 0.72
-            : absOffset > 2
-            ? 0.6
-            : 1;
-
-          const verticalShift =
-            step === "password" && isCenter ? (isMobile ? -44 : -56) : 0;
-
-          return (
-            <motion.button
-              key={prof.avatarSlug}
-              type="button"
-              aria-label={prof.displayName}
-              onClick={() => {
-                if (step !== "wheel") return;
-                if (isCenter) {
-                  setLoginError(null);
-                  setPassword("");
-                  setStep("password");
-                } else {
-                  setActiveIndex(idx);
-                }
-              }}
-              initial={false}
-              animate={{
-                x: arcX - outerSize / 2,
-                y: apexTopPx + arcY + verticalShift - outerSize / 2,
-                opacity: targetOpacity,
-                scale: targetScale,
-              }}
-              transition={{
-                type: "spring",
-                stiffness: 170,
-                damping: 24,
-                mass: 0.9,
-              }}
-              style={{
-                width: outerSize,
-                height: outerSize,
-                left: "50%",
-                top: 0,
-                zIndex: isCenter ? 25 : isAdjacent ? 18 : 12,
-                pointerEvents:
-                  hiddenInPasswordStep || absOffset > 2 ? "none" : "auto",
-              }}
-              className={`absolute rounded-full flex items-center justify-center cursor-pointer transition-shadow duration-300 ${
-                isCenter
-                  ? "bg-white/[0.13] backdrop-blur-md border border-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.58),inset_0_-2px_8px_rgba(0,0,0,0.38),0_20px_52px_rgba(0,0,0,0.55)]"
-                  : isOuter
-                  ? "bg-black/30 backdrop-blur-sm border border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_10px_28px_rgba(0,0,0,0.45)]"
-                  : "bg-black/25 backdrop-blur-sm border border-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),0_14px_34px_rgba(0,0,0,0.48)] hover:border-white/45"
-              }`}
-            >
-              <div
-                style={{ width: avatarSize, height: avatarSize }}
-                className={`rounded-full overflow-hidden shrink-0 ${
-                  isCenter
-                    ? "ring-1 ring-white/30 shadow-inner"
-                    : "ring-1 ring-white/15"
-                }`}
-              >
-                <img
-                  src={`/professors/bw/${prof.avatarSlug}.jpg`}
-                  alt={prof.displayName}
-                  draggable={false}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-            </motion.button>
-          );
-        })}
-      </div>
-
-      {/* Two-Beat Staggered Editorial Name, Modules & CTA / Password Card */}
-      <div
-        className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-center justify-end px-5 pb-8 md:pb-10 pointer-events-none"
-        style={{ minHeight: isMobile ? "44dvh" : "40dvh" }}
-      >
-        {activeProfile && (
-          <div className="w-full max-w-md flex flex-col items-center text-center pointer-events-auto">
-            <AnimatePresence mode="wait">
-              <motion.div
+      {/* Main Viewport Layout: Full-Width on Mobile / Clean 44%-56% Editorial Split on Desktop */}
+      <div className="relative z-10 flex h-full w-full">
+        {/* Desktop Left Panel (44%): Clean Full-Color Portrait with Lightweight Right-Edge Blend */}
+        <div className="hidden md:block relative w-[44%] h-full overflow-hidden shrink-0 bg-[#070A12]">
+          <AnimatePresence mode="sync">
+            {activeProfile && (
+              <motion.img
                 key={activeProfile.avatarSlug}
-                className="flex flex-col items-center"
-              >
-                <h1
-                  className={`${serifClassName} text-4xl sm:text-5xl md:text-[54px] leading-[1.08] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] flex flex-wrap items-baseline justify-center gap-x-2.5`}
-                >
-                  <span className="overflow-hidden inline-block py-0.5">
-                    <motion.span
-                      className="inline-block font-normal not-italic"
-                      initial={{ y: 24, opacity: 0 }}
-                      animate={{ y: 0, opacity: 1 }}
-                      exit={{
-                        y: -14,
-                        opacity: 0,
-                        transition: { duration: 0.2, delay: 0.05 },
-                      }}
-                      transition={{
-                        duration: 0.38,
-                        ease: [0.22, 1, 0.36, 1],
-                      }}
-                    >
-                      {activeProfile.firstName}
-                    </motion.span>
-                  </span>
-                  <span className="overflow-hidden inline-block py-0.5">
-                    <motion.span
-                      className="inline-block italic font-normal"
-                      initial={{ y: 24, opacity: 0 }}
-                      animate={{ y: 0, opacity: 1 }}
-                      exit={{
-                        y: -14,
-                        opacity: 0,
-                        transition: { duration: 0.18, delay: 0 },
-                      }}
-                      transition={{
-                        duration: 0.42,
-                        delay: 0.12,
-                        ease: [0.22, 1, 0.36, 1],
-                      }}
-                    >
-                      {activeProfile.lastName}
-                    </motion.span>
-                  </span>
-                </h1>
+                src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
+                alt={activeProfile.displayName}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.28, ease: "easeOut" }}
+                className="absolute inset-0 h-full w-full object-cover object-[50%_20%] will-change-[opacity]"
+              />
+            )}
+          </AnimatePresence>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#070A12]" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-28 bg-gradient-to-r from-transparent to-[#070A12]" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070A12]/80 via-transparent to-[#070A12]/30" />
+        </div>
 
-                <motion.p
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.35, delay: 0.16 }}
-                  className="mt-2.5 text-[11px] sm:text-xs font-medium tracking-[0.22em] uppercase text-white/75"
-                >
-                  {modulesText}
-                </motion.p>
-              </motion.div>
-            </AnimatePresence>
+        {/* Right Panel on Desktop (56%) / Full Interactive Column on Mobile */}
+        <div className="relative w-full md:w-[56%] h-full overflow-hidden flex flex-col items-center justify-end px-5 pb-8 md:bg-[#070A12]">
+          {/* Single static, non-animated studio radial glow on Desktop */}
+          <div
+            className="hidden md:block pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 38%, rgba(217,249,75,0.055) 0%, rgba(29,78,216,0.035) 38%, transparent 72%)",
+            }}
+          />
 
-            <AnimatePresence mode="wait">
-              {step === "wheel" ? (
-                <motion.div
-                  key="step-wheel-cta"
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.28 }}
-                  className="mt-6 flex flex-col items-center gap-3"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
+          {/* True Circular Orbital Semi-Arc Avatar Wheel */}
+          <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+            {profiles.map((prof, idx) => {
+              const offset = shortestSignedOffset(idx, activeIndex, total);
+              const absOffset = Math.abs(offset);
+              if (absOffset > 3) return null;
+
+              const angleRad = (offset * angleStepDeg * Math.PI) / 180;
+              const arcX = Math.sin(angleRad) * orbitRadius;
+              const arcY = (1 - Math.cos(angleRad)) * orbitRadius;
+
+              const isCenter = offset === 0;
+              const isAdjacent = absOffset === 1;
+              const isOuter = absOffset === 2;
+
+              const avatarSize = isCenter
+                ? isMobile
+                  ? 118
+                  : 144
+                : isAdjacent
+                ? isMobile
+                  ? 80
+                  : 100
+                : isMobile
+                ? 64
+                : 76;
+
+              const ringPad = isCenter
+                ? isMobile
+                  ? 14
+                  : 18
+                : isAdjacent
+                ? isMobile
+                  ? 8
+                  : 11
+                : isMobile
+                ? 6
+                : 9;
+
+              const outerSize = avatarSize + ringPad * 2;
+              const hiddenInPasswordStep = step === "password" && !isCenter;
+              const targetOpacity = hiddenInPasswordStep
+                ? 0
+                : absOffset > 2
+                ? 0
+                : isCenter
+                ? 1
+                : isAdjacent
+                ? 0.9
+                : 0.68;
+
+              const targetScale = hiddenInPasswordStep
+                ? 0.72
+                : absOffset > 2
+                ? 0.6
+                : 1;
+
+              const verticalShift =
+                step === "password" && isCenter ? (isMobile ? -44 : -52) : 0;
+
+              return (
+                <motion.button
+                  key={prof.avatarSlug}
+                  type="button"
+                  aria-label={prof.displayName}
+                  onClick={() => {
+                    if (step !== "wheel") return;
+                    if (isCenter) {
                       setLoginError(null);
                       setPassword("");
                       setStep("password");
-                    }}
-                    className="inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.12] hover:bg-white/[0.18] backdrop-blur-md border border-white/30 hover:border-[#D9F94B]/75 px-8 h-11 sm:h-12 text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase text-white shadow-[0_10px_30px_rgba(0,0,0,0.4)] hover:shadow-[0_0_26px_rgba(217,249,75,0.3)] transition-all duration-300"
-                  >
-                    <span>Accéder</span>
-                  </button>
-                  <p className="text-[10px] tracking-[0.18em] uppercase text-white/40">
-                    Faites défiler ou cliquez sur un profil ({activeIndex + 1}/{total})
-                  </p>
-                </motion.div>
-              ) : (
-                <motion.form
-                  key="step-password-card"
-                  onSubmit={handleProfLogin}
-                  initial={{ opacity: 0, y: 20, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 14, scale: 0.97 }}
-                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                  className="mt-5 w-full max-w-sm rounded-[26px] bg-[#0B1221]/80 backdrop-blur-xl border border-white/20 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-3.5 text-left"
+                    } else {
+                      setActiveIndex(idx);
+                    }
+                  }}
+                  initial={false}
+                  animate={{
+                    x: arcX - outerSize / 2,
+                    y: apexTopPx + arcY + verticalShift - outerSize / 2,
+                    opacity: targetOpacity,
+                    scale: targetScale,
+                  }}
+                  transition={{
+                    type: "spring",
+                    stiffness: 280,
+                    damping: 30,
+                    mass: 0.7,
+                  }}
+                  style={{
+                    width: outerSize,
+                    height: outerSize,
+                    left: "50%",
+                    top: 0,
+                    zIndex: isCenter ? 25 : isAdjacent ? 18 : 12,
+                    pointerEvents:
+                      hiddenInPasswordStep || absOffset > 2 ? "none" : "auto",
+                  }}
+                  className={`absolute rounded-full flex items-center justify-center cursor-pointer will-change-transform ${
+                    isCenter
+                      ? "bg-gradient-to-b from-white/[0.16] to-white/[0.06] border border-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55),0_18px_46px_rgba(0,0,0,0.55)]"
+                      : isOuter
+                      ? "bg-white/[0.06] border border-white/20 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+                      : "bg-white/[0.08] border border-white/25 shadow-[0_12px_30px_rgba(0,0,0,0.48)] hover:border-white/45"
+                  }`}
                 >
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-[0.18em] text-white/60 mb-1.5">
-                      Mot de passe
-                    </label>
-                    <div className="relative">
-                      <input
-                        ref={pwdInputRef}
-                        type={showPassword ? "text" : "password"}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Entrez votre mot de passe"
-                        required
-                        className="w-full h-11 rounded-2xl bg-white/[0.08] border border-white/15 focus:border-[#D9F94B]/70 focus:ring-2 focus:ring-[#D9F94B]/20 pl-4 pr-11 text-sm text-white placeholder:text-white/35 outline-none transition"
-                      />
+                  <div
+                    style={{ width: avatarSize, height: avatarSize }}
+                    className={`rounded-full overflow-hidden shrink-0 ${
+                      isCenter
+                        ? "ring-1 ring-white/30"
+                        : "ring-1 ring-white/15"
+                    }`}
+                  >
+                    <img
+                      src={`/professors/bw/${prof.avatarSlug}.jpg`}
+                      alt={prof.displayName}
+                      draggable={false}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                </motion.button>
+              );
+            })}
+          </div>
+
+          {/* Two-Beat Staggered Editorial Name, Modules & CTA / Password Card */}
+          <div
+            className="relative z-20 w-full flex flex-col items-center justify-end pointer-events-none"
+            style={{ minHeight: isMobile ? "44dvh" : "38dvh" }}
+          >
+            {activeProfile && (
+              <div className="w-full max-w-md flex flex-col items-center text-center pointer-events-auto">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeProfile.avatarSlug}
+                    className="flex flex-col items-center"
+                  >
+                    <h1
+                      className={`${serifClassName} text-4xl sm:text-5xl md:text-[52px] leading-[1.08] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] flex flex-wrap items-baseline justify-center gap-x-2.5`}
+                    >
+                      <span className="overflow-hidden inline-block py-0.5">
+                        <motion.span
+                          className="inline-block font-normal not-italic will-change-transform"
+                          initial={{ y: 18, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{
+                            y: -10,
+                            opacity: 0,
+                            transition: { duration: 0.14 },
+                          }}
+                          transition={{
+                            duration: 0.26,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                        >
+                          {activeProfile.firstName}
+                        </motion.span>
+                      </span>
+                      <span className="overflow-hidden inline-block py-0.5">
+                        <motion.span
+                          className="inline-block italic font-normal will-change-transform"
+                          initial={{ y: 18, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{
+                            y: -10,
+                            opacity: 0,
+                            transition: { duration: 0.14 },
+                          }}
+                          transition={{
+                            duration: 0.28,
+                            delay: 0.06,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                        >
+                          {activeProfile.lastName}
+                        </motion.span>
+                      </span>
+                    </h1>
+
+                    <motion.p
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.25, delay: 0.08 }}
+                      className="mt-2.5 text-[11px] sm:text-xs font-medium tracking-[0.22em] uppercase text-white/75"
+                    >
+                      {modulesText}
+                    </motion.p>
+                  </motion.div>
+                </AnimatePresence>
+
+                <AnimatePresence mode="wait">
+                  {step === "wheel" ? (
+                    <motion.div
+                      key="step-wheel-cta"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.24 }}
+                      className="mt-6 flex flex-col items-center gap-3"
+                    >
                       <button
                         type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        aria-label="Afficher ou masquer le mot de passe"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white transition"
+                        onClick={() => {
+                          setLoginError(null);
+                          setPassword("");
+                          setStep("password");
+                        }}
+                        className="inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.11] hover:bg-white/[0.18] border border-white/30 hover:border-[#D9F94B]/75 px-8 h-11 sm:h-12 text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase text-white shadow-[0_10px_28px_rgba(0,0,0,0.4)] hover:shadow-[0_0_24px_rgba(217,249,75,0.28)] transition-all duration-200"
                       >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
+                        <span>Accéder</span>
+                      </button>
+                      <p className="text-[10px] tracking-[0.18em] uppercase text-white/45">
+                        Faites défiler ou cliquez sur un profil ({activeIndex + 1}/{total})
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <motion.form
+                      key="step-password-card"
+                      onSubmit={handleProfLogin}
+                      initial={{ opacity: 0, y: 16, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 12, scale: 0.97 }}
+                      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                      className="mt-5 w-full max-w-sm rounded-[26px] bg-[#0B1221]/90 border border-white/20 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-3.5 text-left"
+                    >
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-[0.18em] text-white/60 mb-1.5">
+                          Mot de passe
+                        </label>
+                        <div className="relative">
+                          <input
+                            ref={pwdInputRef}
+                            type={showPassword ? "text" : "password"}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Entrez votre mot de passe"
+                            required
+                            className="w-full h-11 rounded-2xl bg-white/[0.08] border border-white/15 focus:border-[#D9F94B]/70 focus:ring-2 focus:ring-[#D9F94B]/20 pl-4 pr-11 text-sm text-white placeholder:text-white/35 outline-none transition"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((v) => !v)}
+                            aria-label="Afficher ou masquer le mot de passe"
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white transition"
+                          >
+                            {showPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {loginError && (
+                        <p className="text-xs font-medium text-red-300 bg-red-500/15 border border-red-400/30 rounded-xl px-3 py-2">
+                          {loginError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={loginLoading || !password}
+                        className="w-full h-11 rounded-full bg-[#D9F94B] hover:bg-[#cef23a] text-[#050811] font-bold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 shadow-lg shadow-[#D9F94B]/20 disabled:opacity-50 transition"
+                      >
+                        {loginLoading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Connexion...</span>
+                          </>
                         ) : (
-                          <Eye className="w-4 h-4" />
+                          <span>Se connecter</span>
                         )}
                       </button>
-                    </div>
-                  </div>
 
-                  {loginError && (
-                    <p className="text-xs font-medium text-red-300 bg-red-500/15 border border-red-400/30 rounded-xl px-3 py-2">
-                      {loginError}
-                    </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStep("wheel");
+                          setLoginError(null);
+                          setPassword("");
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium text-white/65 hover:text-white pt-1 transition"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Changer de profil</span>
+                      </button>
+                    </motion.form>
                   )}
-
-                  <button
-                    type="submit"
-                    disabled={loginLoading || !password}
-                    className="w-full h-11 rounded-full bg-[#D9F94B] hover:bg-[#cef23a] text-[#050811] font-bold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 shadow-lg shadow-[#D9F94B]/20 disabled:opacity-50 transition"
-                  >
-                    {loginLoading ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Connexion...</span>
-                      </>
-                    ) : (
-                      <span>Se connecter</span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStep("wheel");
-                      setLoginError(null);
-                      setPassword("");
-                    }}
-                    className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium text-white/65 hover:text-white pt-1 transition"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Changer de profil</span>
-                  </button>
-                </motion.form>
-              )}
-            </AnimatePresence>
+                </AnimatePresence>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {/* Admin Coordination Modal */}
@@ -678,13 +721,13 @@ export default function OrbitalLoginView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              className="w-full max-w-sm rounded-[28px] bg-[#0B1221]/95 border border-white/15 p-6 shadow-2xl space-y-5"
+              className="w-full max-w-sm rounded-[28px] bg-[#0B1221] border border-white/15 p-6 shadow-2xl space-y-5"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -788,13 +831,13 @@ export default function OrbitalLoginView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              className="w-full max-w-md rounded-[28px] bg-[#0B1221]/95 border border-white/20 p-6 shadow-2xl space-y-5"
+              className="w-full max-w-md rounded-[28px] bg-[#0B1221] border border-white/20 p-6 shadow-2xl space-y-5"
             >
               <div className="flex items-start gap-3">
                 <div className="h-10 w-10 rounded-2xl bg-[#D9F94B]/15 border border-[#D9F94B]/35 text-[#D9F94B] flex items-center justify-center shrink-0">
@@ -922,4 +965,4 @@ export default function OrbitalLoginView({
       </AnimatePresence>
     </div>
   );
-}
+                        }
