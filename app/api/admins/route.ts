@@ -87,10 +87,17 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Mot de passe actuel incorrect." }, { status: 400 });
   }
 
+  if (await bcrypt.compare(String(newPassword), admin.passwordHash)) {
+    return NextResponse.json(
+      { error: "Veuillez choisir un mot de passe différent du mot de passe actuel." },
+      { status: 400 }
+    );
+  }
+
   await prisma.admin.update({
     where: { id: admin.id },
-    data: { passwordHash: await bcrypt.hash(String(newPassword), 12) },
+    data: { passwordHash: await bcrypt.hash(String(newPassword), 12, mustChangePassword: false) },
   });
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, mustChangePassword: false });
 }
