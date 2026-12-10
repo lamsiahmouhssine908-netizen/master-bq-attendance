@@ -11,7 +11,10 @@ export async function POST(req: Request) {
       where: { email: String(email || "").toLowerCase().trim() },
     });
 
-    if (!admin || !(await bcrypt.compare(String(password || ""), admin.passwordHash))) {
+    if (
+      !admin ||
+      !(await bcrypt.compare(String(password || ""), admin.passwordHash))
+    ) {
       return NextResponse.json(
         { error: "E-mail ou mot de passe incorrect." },
         { status: 401 }
@@ -26,7 +29,16 @@ export async function POST(req: Request) {
     });
 
     const res = NextResponse.json({
-      user: { id: admin.id, name: admin.name, email: admin.email, role: admin.role },
+      role: admin.role,
+      mustChangePassword: admin.mustChangePassword,
+      user: {
+        id: admin.id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        mustChangePassword: admin.mustChangePassword,
+        avatarSlug: admin.avatarSlug,
+      },
     });
 
     res.cookies.set(AUTH_COOKIE, token, {
@@ -39,6 +51,9 @@ export async function POST(req: Request) {
 
     return res;
   } catch {
-    return NextResponse.json({ error: "Erreur serveur lors de la connexion." }, { status: 500 });
+    return NextResponse.json(
+      { error: "Erreur serveur lors de la connexion." },
+      { status: 500 }
+    );
   }
 }
