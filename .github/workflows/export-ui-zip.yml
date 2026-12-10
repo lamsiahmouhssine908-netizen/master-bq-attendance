@@ -1,0 +1,63 @@
+name: Export Clean UI Archive
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/export-ui-zip.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fetch professor portraits and FSBM desktop background
+        run: node scripts/fetch-professor-portraits.mjs
+
+      - name: Build and verify master-bq-ui-export.zip
+        run: |
+          zip -r -q master-bq-ui-export.zip . \
+            -x ".git/*" ".github/*" "node_modules/*" ".next/*" ".vercel/*" \
+               "dist/*" "build/*" "coverage/*" ".turbo/*" \
+               ".env" ".env.*" "*/.env" "*/.env.*" \
+               "*.pem" "*.key" "*.sql" "*.dump" \
+               "package-lock.json" "yarn.lock" "pnpm-lock.yaml" \
+               ".DS_Store" "*/.DS_Store" "**/.DS_Store" \
+               "master-bq-ui-export.zip"
+          if unzip -Z1 master-bq-ui-export.zip | grep -iE '(^|/)\.env(\.|$)|\.pem$|\.key$'; then
+            echo "ERROR: Sensitive file found in archive"
+            exit 1
+          fi
+          echo "Security check passed: 0 .env/.pem/.key files."
+          ls -lh master-bq-ui-export.zip
+          stat -c%s master-bq-ui-export.zip
+          echo "Total archived entries:"
+          unzip -Z1 master-bq-ui-export.zip | wc -l
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: master-bq-ui-export
+          path: master-bq-ui-export.zip
+
+      - name: Publish GitHub Release ui-export-latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ui-export-latest >/dev/null 2>&1; then
+            gh release upload ui-export-latest master-bq-ui-export.zip --clobber
+          else
+            gh release create ui-export-latest master-bq-ui-export.zip \
+              --title "Master B&Q UI Export (Latest)" \
+              --notes "Clean full source code and visual UI assets archive."
+          fi
