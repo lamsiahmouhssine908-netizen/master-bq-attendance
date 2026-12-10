@@ -1,0 +1,141 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+const SLUGS = [
+  'lebrazi',
+  'tanane',
+  'serghat',
+  'rahim',
+  'bennani',
+  'adlouni',
+  'bouqdayr',
+  'mohtadi',
+  'bouzoubaa',
+  'kettani',
+];
+
+const DRIVE_FILE_ID = '1lzG-cdAlqwouwNsOqXHJFduUS8Juh9Ut';
+const DOWNLOAD_URL = `https://drive.usercontent.google.com/download?id=${DRIVE_FILE_ID}&export=download&confirm=t`;
+const BASE_DIR = path.join(process.cwd(), 'public', 'professors');
+
+function getMissingFiles() {
+  const missing = [];
+  for (const variant of ['full', 'bw']) {
+    for (const slug of SLUGS) {
+      const target = path.join(BASE_DIR, variant, `${slug}.jpg`);
+      if (!fs.existsSync(target) || fs.statSync(target).size < 1000) {
+        missing.push(`${variant}/${slug}.jpg`);
+      }
+    }
+  }
+  return missing;
+}
+
+function extractPortraitsFromZip(buf) {
+  if (buf.length < 22 || buf.readUInt32LE(0) !== 0x04034b50) {
+    const preview = buf.subarray(0, 200).toString('utf8').replace(/\s+/g, ' ');
+    throw new Error(`Downloaded file is not a valid ZIP archive. Preview: ${preview}`);
+  }
+
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minOffset; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('Could not locate ZIP End of Central Directory record.');
+  }
+
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+
+  fs.mkdirSync(path.join(BASE_DIR, 'full'), { recursive: true });
+  fs.mkdirSync(path.join(BASE_DIR, 'bw'), { recursive: true });
+
+  const slugSet = new Set(SLUGS);
+  let extracted = 0;
+  let offset = cdOffset;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (buf.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error(`Invalid ZIP central directory signature at offset ${offset}`);
+    }
+    const method = buf.readUInt16LE(offset + 10);
+    const compSize = buf.readUInt32LE(offset + 20);
+    const nameLen = buf.readUInt16LE(offset + 28);
+    const extraLen = buf.readUInt16LE(offset + 30);
+    const commentLen = buf.readUInt16LE(offset + 32);
+    const localHeaderOffset = buf.readUInt32LE(offset + 42);
+    const entryName = buf.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
+    offset += 46 + nameLen + extraLen + commentLen;
+
+    if (entryName.includes('__MACOSX/') || path.basename(entryName).startsWith('._')) {
+      continue;
+    }
+
+    const match = entryName.match(/(?:^|\/)(full|bw)\/([a-z0-9_-]+)\.jpg$/i);
+    if (!match) continue;
+
+    const variant = match[1].toLowerCase();
+    const slug = match[2].toLowerCase();
+    if (!slugSet.has(slug)) continue;
+
+    if (buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error(`Invalid local file header for ${entryName}`);
+    }
+    const localNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const rawData = buf.subarray(dataStart, dataStart + compSize);
+
+    let fileData;
+    if (method === 0) {
+      fileData = rawData;
+    } else if (method === 8) {
+      fileData = zlib.inflateRawSync(rawData);
+    } else {
+      throw new Error(`Unsupported ZIP compression method ${method} for ${entryName}`);
+    }
+
+    const outPath = path.join(BASE_DIR, variant, `${slug}.jpg`);
+    fs.writeFileSync(outPath, fileData);
+    extracted++;
+  }
+
+  return extracted;
+}
+
+async function main() {
+  const initialMissing = getMissingFiles();
+  if (initialMissing.length === 0) {
+    console.log('[fetch-professor-portraits] All 20 portraits already present.');
+    return;
+  }
+
+  console.log(`[fetch-professor-portraits] Fetching ${initialMissing.length} missing portraits...`);
+  const res = await fetch(DOWNLOAD_URL, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+  if (!res.ok) {
+    throw new Error(`Download failed with HTTP ${res.status}`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+
+  const extracted = extractPortraitsFromZip(buf);
+  const stillMissing = getMissingFiles();
+  if (stillMissing.length > 0) {
+    throw new Error(`Missing portraits after extraction (${stillMissing.length}): ${stillMissing.join(', ')}`);
+  }
+
+  console.log(`[fetch-professor-portraits] Ready: extracted ${extracted} files, 20/20 portraits verified.`);
+}
+
+main().catch((err) => {
+  console.error('[fetch-professor-portraits] Error:', err);
+  process.exit(1);
+});
