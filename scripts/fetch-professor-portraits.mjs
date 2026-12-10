@@ -17,6 +17,11 @@ const SLUGS = [
 
 const DRIVE_FILE_ID = '1lzG-cdAlqwouwNsOqXHJFduUS8Juh9Ut';
 const DOWNLOAD_URL = `https://drive.usercontent.google.com/download?id=${DRIVE_FILE_ID}&export=download&confirm=t`;
+
+const BENNANI_OVERRIDE_ID = '1ePkcUVF7Xcp6LoEET787SMIyE4JKv2In';
+const BENNANI_OVERRIDE_URL = `https://drive.usercontent.google.com/download?id=${BENNANI_OVERRIDE_ID}&export=download&confirm=t`;
+const BENNANI_EXPECTED_SIZES = { full: 131329, bw: 62190 };
+
 const BASE_DIR = path.join(process.cwd(), 'public', 'professors');
 
 function getMissingFiles() {
@@ -32,7 +37,29 @@ function getMissingFiles() {
   return missing;
 }
 
-function extractPortraitsFromZip(buf) {
+function isBennaniUpToDate() {
+  const fullPath = path.join(BASE_DIR, 'full', 'bennani.jpg');
+  const bwPath = path.join(BASE_DIR, 'bw', 'bennani.jpg');
+  return (
+    fs.existsSync(fullPath) &&
+    fs.statSync(fullPath).size === BENNANI_EXPECTED_SIZES.full &&
+    fs.existsSync(bwPath) &&
+    fs.statSync(bwPath).size === BENNANI_EXPECTED_SIZES.bw
+  );
+}
+
+async function downloadZip(url) {
+  const res = await fetch(url, {
+    redirect: 'follow',
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+  if (!res.ok) {
+    throw new Error(`Download failed with HTTP ${res.status}`);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+function extractPortraitsFromZip(buf, allowedSlugs = new Set(SLUGS)) {
   if (buf.length < 22 || buf.readUInt32LE(0) !== 0x04034b50) {
     const preview = buf.subarray(0, 200).toString('utf8').replace(/\s+/g, ' ');
     throw new Error(`Downloaded file is not a valid ZIP archive. Preview: ${preview}`);
@@ -56,7 +83,6 @@ function extractPortraitsFromZip(buf) {
   fs.mkdirSync(path.join(BASE_DIR, 'full'), { recursive: true });
   fs.mkdirSync(path.join(BASE_DIR, 'bw'), { recursive: true });
 
-  const slugSet = new Set(SLUGS);
   let extracted = 0;
   let offset = cdOffset;
 
@@ -82,7 +108,7 @@ function extractPortraitsFromZip(buf) {
 
     const variant = match[1].toLowerCase();
     const slug = match[2].toLowerCase();
-    if (!slugSet.has(slug)) continue;
+    if (!allowedSlugs.has(slug)) continue;
 
     if (buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
       throw new Error(`Invalid local file header for ${entryName}`);
@@ -111,28 +137,31 @@ function extractPortraitsFromZip(buf) {
 
 async function main() {
   const initialMissing = getMissingFiles();
-  if (initialMissing.length === 0) {
-    console.log('[fetch-professor-portraits] All 20 portraits already present.');
-    return;
+  if (initialMissing.length > 0) {
+    console.log(`[fetch-professor-portraits] Fetching ${initialMissing.length} missing portraits...`);
+    const baseBuf = await downloadZip(DOWNLOAD_URL);
+    const extracted = extractPortraitsFromZip(baseBuf);
+    console.log(`[fetch-professor-portraits] Base pack extracted: ${extracted} files.`);
   }
 
-  console.log(`[fetch-professor-portraits] Fetching ${initialMissing.length} missing portraits...`);
-  const res = await fetch(DOWNLOAD_URL, {
-    redirect: 'follow',
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-  });
-  if (!res.ok) {
-    throw new Error(`Download failed with HTTP ${res.status}`);
+  if (!isBennaniUpToDate()) {
+    console.log('[fetch-professor-portraits] Applying updated Bennani portraits (full + bw)...');
+    const overrideBuf = await downloadZip(BENNANI_OVERRIDE_URL);
+    const updated = extractPortraitsFromZip(overrideBuf, new Set(['bennani']));
+    if (!isBennaniUpToDate()) {
+      throw new Error(`Bennani override verification failed (extracted ${updated} files).`);
+    }
+    console.log(
+      `[fetch-professor-portraits] Bennani override verified: full=${BENNANI_EXPECTED_SIZES.full}B, bw=${BENNANI_EXPECTED_SIZES.bw}B.`
+    );
   }
-  const buf = Buffer.from(await res.arrayBuffer());
 
-  const extracted = extractPortraitsFromZip(buf);
   const stillMissing = getMissingFiles();
   if (stillMissing.length > 0) {
     throw new Error(`Missing portraits after extraction (${stillMissing.length}): ${stillMissing.join(', ')}`);
   }
 
-  console.log(`[fetch-professor-portraits] Ready: extracted ${extracted} files, 20/20 portraits verified.`);
+  console.log('[fetch-professor-portraits] Ready: 20/20 portraits verified.');
 }
 
 main().catch((err) => {
