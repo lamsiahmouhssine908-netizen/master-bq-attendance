@@ -1,0 +1,71 @@
+name: Export UI Code Text
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/export-ui-text.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  export-text:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Bundle UI source files into master-bq-ui-code.txt
+        run: |
+          node -e '
+            const fs = require("fs");
+            const files = [
+              "tailwind.config.ts",
+              "app/globals.css",
+              "app/layout.tsx",
+              "lib/professors-manifest.json",
+              "components/OrbitalLoginView.tsx",
+              "components/AdminShell.tsx",
+              "app/admin/page.tsx",
+              "components/ProjectorView.tsx",
+              "components/CheckinView.tsx",
+              "components/AttendanceTicket.tsx",
+              "components/StudentAvatar.tsx",
+              "prisma/seed.ts"
+            ];
+            let out = "";
+            for (const f of files) {
+              if (fs.existsSync(f)) {
+                out += `\n\n==================== FILE: ${f} ====================\n\n` + fs.readFileSync(f, "utf8");
+                console.log("Included:", f);
+              } else {
+                console.log("Skipped (missing):", f);
+              }
+            }
+            fs.writeFileSync("master-bq-ui-code.txt", out, "utf8");
+          '
+          ls -lh master-bq-ui-code.txt
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: master-bq-ui-code
+          path: master-bq-ui-code.txt
+
+      - name: Attach master-bq-ui-code.txt to GitHub Release ui-export-latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ui-export-latest >/dev/null 2>&1; then
+            gh release upload ui-export-latest master-bq-ui-code.txt --clobber
+          else
+            gh release create ui-export-latest master-bq-ui-code.txt \
+              --title "Master B&Q UI Export (Latest)" \
+              --notes "Clean UI source code bundle and assets."
+          fi
