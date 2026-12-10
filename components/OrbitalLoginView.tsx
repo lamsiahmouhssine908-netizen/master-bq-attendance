@@ -94,7 +94,7 @@ export default function OrbitalLoginView({
     return () => window.removeEventListener("resize", update);
   }, []);
 
-  // Preload & decode all 20 portraits on mount so switching profiles never stalls
+  // Preload & decode all 20 portraits on mount so switching profiles stays instant at 60fps
   useEffect(() => {
     if (typeof window === "undefined" || profiles.length === 0) return;
     for (const prof of profiles) {
@@ -120,7 +120,7 @@ export default function OrbitalLoginView({
     [total]
   );
 
-  // Snappy MacBook trackpad & mouse wheel handler with delta accumulator + 220ms cooldown
+  // Snappy MacBook trackpad & mouse wheel handler with 35px delta accumulator + 220ms cooldown
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -148,27 +148,41 @@ export default function OrbitalLoginView({
     return () => el.removeEventListener("wheel", onWheel);
   }, [step, adminModalOpen, securityModalOpen, stepWheel]);
 
+  // Desktop keyboard navigation: ArrowUp/Left (prev), ArrowDown/Right (next), Enter (Step 2), Escape (Step 1)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (adminModalOpen || securityModalOpen) return;
-      if (step === "wheel") {
-        if (e.key === "ArrowRight") {
+
+      const target = e.target as HTMLElement | null;
+      const isInputFocused =
+        target !== null &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if (step === "password") {
+        if (e.key === "Escape") {
           e.preventDefault();
-          stepWheel(1);
-        } else if (e.key === "ArrowLeft") {
-          e.preventDefault();
-          stepWheel(-1);
-        } else if (e.key === "Enter" && activeProfile) {
-          e.preventDefault();
+          setStep("wheel");
           setLoginError(null);
           setPassword("");
-          setStep("password");
         }
-      } else if (step === "password" && e.key === "Escape") {
+        return;
+      }
+
+      if (isInputFocused) return;
+
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
         e.preventDefault();
-        setStep("wheel");
+        stepWheel(1);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        stepWheel(-1);
+      } else if (e.key === "Enter" && activeProfile) {
+        e.preventDefault();
         setLoginError(null);
         setPassword("");
+        setStep("password");
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -341,7 +355,7 @@ export default function OrbitalLoginView({
       onPointerUp={handlePointerUp}
       className="relative h-[100dvh] w-screen overflow-hidden bg-[#070A12] text-white select-none"
     >
-      {/* Mobile (< md) Full-Bleed Color Portrait Background */}
+      {/* Mobile (< md) Full-Bleed Color Portrait Background (Untouched) */}
       <div className="md:hidden absolute inset-0 z-0 overflow-hidden">
         <AnimatePresence mode="sync">
           {activeProfile && (
@@ -360,12 +374,49 @@ export default function OrbitalLoginView({
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070A12]/90 via-[#070A12]/30 to-[#070A12]/35" />
       </div>
 
-      {/* Minimal Top Bar Overlaid Above Both Panels */}
+      {/* Desktop (md+) Cinematic FSBM Full-Viewport Background + GPU-Only Step 2 Focus Shift */}
+      <div className="hidden md:block absolute inset-0 z-0 overflow-hidden">
+        <div
+          className={`absolute inset-0 transition-transform duration-300 ease-out will-change-transform ${
+            step === "password" ? "scale-[1.025]" : "scale-100"
+          }`}
+        >
+          <img
+            src="/images/fsbm-desktop-bg.webp"
+            alt="Faculté des Sciences Ben M'Sik — Université Hassan II Casablanca"
+            fetchPriority="high"
+            decoding="async"
+            className="h-full w-full object-cover object-left"
+          />
+        </div>
+
+        {/* Lightweight static directional dark scrim: clear FSBM facade on left, legible dark studio zone on right */}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(7,10,18,0.06) 0%, rgba(7,10,18,0.16) 35%, rgba(7,10,18,0.72) 55%, rgba(7,10,18,0.90) 76%, rgba(7,10,18,0.95) 100%)",
+          }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070A12]/80 via-transparent to-[#070A12]/45" />
+
+        {/* Dedicated Step 2 focus-shift darkening layer (GPU opacity only) */}
+        <div
+          className={`pointer-events-none absolute inset-0 bg-[#070A12]/40 transition-opacity duration-300 ease-out will-change-[opacity] ${
+            step === "password" ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      </div>
+
+      {/* Minimal Top Bar Overlaid Above Viewport */}
       <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-5 sm:px-8 pt-5 sm:pt-7 pointer-events-none">
         <div className="flex items-center gap-2.5 pointer-events-auto">
           <span className="h-2 w-2 rounded-full bg-[#D9F94B] shadow-[0_0_12px_rgba(217,249,75,0.8)]" />
-          <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em] text-white/90 drop-shadow-sm">
+          <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em] text-white/95 drop-shadow-sm">
             Master B&amp;Q • FSBM
+          </span>
+          <span className="hidden sm:inline-block text-[10px] font-medium tracking-[0.18em] text-white/60 border-l border-white/25 pl-2.5">
+            2026–2027
           </span>
         </div>
 
@@ -383,40 +434,13 @@ export default function OrbitalLoginView({
         </button>
       </header>
 
-      {/* Main Viewport Layout: Full-Width on Mobile / Clean 44%-56% Editorial Split on Desktop */}
+      {/* Main Viewport Layout: Full-Width on Mobile / Right-Weighted Editorial Stage on Desktop */}
       <div className="relative z-10 flex h-full w-full">
-        {/* Desktop Left Panel (44%): Clean Full-Color Portrait with Lightweight Right-Edge Blend */}
-        <div className="hidden md:block relative w-[44%] h-full overflow-hidden shrink-0 bg-[#070A12]">
-          <AnimatePresence mode="sync">
-            {activeProfile && (
-              <motion.img
-                key={activeProfile.avatarSlug}
-                src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
-                alt={activeProfile.displayName}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.28, ease: "easeOut" }}
-                className="absolute inset-0 h-full w-full object-cover object-[50%_20%] will-change-[opacity]"
-              />
-            )}
-          </AnimatePresence>
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#070A12]" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-28 bg-gradient-to-r from-transparent to-[#070A12]" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070A12]/80 via-transparent to-[#070A12]/30" />
-        </div>
+        {/* Desktop Left 44% Open Architectural Frame for FSBM Facade & Moroccan Flag */}
+        <div className="hidden md:block w-[44%] h-full shrink-0 pointer-events-none" />
 
         {/* Right Panel on Desktop (56%) / Full Interactive Column on Mobile */}
-        <div className="relative w-full md:w-[56%] h-full overflow-hidden flex flex-col items-center justify-end px-5 pb-8 md:bg-[#070A12]">
-          {/* Single static, non-animated studio radial glow on Desktop */}
-          <div
-            className="hidden md:block pointer-events-none absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(circle at 50% 38%, rgba(217,249,75,0.055) 0%, rgba(29,78,216,0.035) 38%, transparent 72%)",
-            }}
-          />
-
+        <div className="relative w-full md:w-[56%] h-full overflow-hidden flex flex-col items-center justify-end px-5 pb-8">
           {/* True Circular Orbital Semi-Arc Avatar Wheel */}
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             {profiles.map((prof, idx) => {
@@ -431,6 +455,7 @@ export default function OrbitalLoginView({
               const isCenter = offset === 0;
               const isAdjacent = absOffset === 1;
               const isOuter = absOffset === 2;
+              const showDesktopColorPop = !isMobile && isCenter;
 
               const avatarSize = isCenter
                 ? isMobile
@@ -516,7 +541,7 @@ export default function OrbitalLoginView({
                   }}
                   className={`absolute rounded-full flex items-center justify-center cursor-pointer will-change-transform ${
                     isCenter
-                      ? "bg-gradient-to-b from-white/[0.16] to-white/[0.06] border border-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55),0_18px_46px_rgba(0,0,0,0.55)]"
+                      ? "bg-gradient-to-b from-white/[0.16] to-white/[0.06] border border-white/40 md:border-[#D9F94B]/65 md:ring-2 md:ring-[#D9F94B]/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55),0_18px_46px_rgba(0,0,0,0.55)] md:shadow-[0_0_36px_rgba(217,249,75,0.2),inset_0_1px_1px_rgba(255,255,255,0.55),0_18px_46px_rgba(0,0,0,0.55)]"
                       : isOuter
                       ? "bg-white/[0.06] border border-white/20 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
                       : "bg-white/[0.08] border border-white/25 shadow-[0_12px_30px_rgba(0,0,0,0.48)] hover:border-white/45"
@@ -526,15 +551,21 @@ export default function OrbitalLoginView({
                     style={{ width: avatarSize, height: avatarSize }}
                     className={`rounded-full overflow-hidden shrink-0 ${
                       isCenter
-                        ? "ring-1 ring-white/30"
+                        ? "ring-1 ring-white/30 md:ring-[#D9F94B]/45"
                         : "ring-1 ring-white/15"
                     }`}
                   >
                     <img
-                      src={`/professors/bw/${prof.avatarSlug}.jpg`}
+                      src={
+                        showDesktopColorPop
+                          ? `/professors/full/${prof.avatarSlug}.jpg`
+                          : `/professors/bw/${prof.avatarSlug}.jpg`
+                      }
                       alt={prof.displayName}
                       draggable={false}
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover ${
+                        showDesktopColorPop ? "object-[50%_20%]" : ""
+                      }`}
                     />
                   </div>
                 </motion.button>
@@ -641,7 +672,7 @@ export default function OrbitalLoginView({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 12, scale: 0.97 }}
                       transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                      className="mt-5 w-full max-w-sm rounded-[26px] bg-[#0B1221]/90 border border-white/20 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-3.5 text-left"
+                      className="mt-5 w-full max-w-sm rounded-[26px] bg-[#0B1221]/92 border border-white/20 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-3.5 text-left"
                     >
                       <div>
                         <label className="block text-[10px] font-bold uppercase tracking-[0.18em] text-white/60 mb-1.5">
@@ -965,4 +996,4 @@ export default function OrbitalLoginView({
       </AnimatePresence>
     </div>
   );
-                        }
+                    }
