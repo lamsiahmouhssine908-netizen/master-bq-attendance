@@ -96,7 +96,7 @@ export async function PATCH(req: Request) {
 
   await prisma.admin.update({
     where: { id: admin.id },
-    data: { passwordHash: await bcrypt.hash(String(newPassword), 12, mustChangePassword: false) },
+    data: { passwordHash: await bcrypt.hash(String(newPassword), 12), mustChangePassword: false) },
   });
 
   return NextResponse.json({ success: true, mustChangePassword: false });
