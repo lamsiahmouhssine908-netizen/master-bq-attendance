@@ -292,7 +292,7 @@ export default function OrbitalLoginView({
     : Math.min(viewport.width * 0.36, 470);
   const apexTopPx = isMobile
     ? Math.round(viewport.height * 0.4)
-    : Math.round(viewport.height * 0.44);
+    : Math.round(viewport.height * 0.44) - 18;
   const angleStepDeg = isMobile ? 39 : 36;
 
   const modulesText = activeProfile?.modules.length
@@ -306,24 +306,44 @@ export default function OrbitalLoginView({
       onPointerUp={handlePointerUp}
       className="relative h-[100dvh] w-screen overflow-hidden bg-[#050811] text-white select-none"
     >
-      {/* Full-Bleed Original Color Portrait Background */}
+      {/* Responsive Full-Color Portrait Background (Full-Bleed Mobile / Editorial Framed Desktop) */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <AnimatePresence mode="sync">
           {activeProfile && (
-            <motion.img
+            <motion.div
               key={activeProfile.avatarSlug}
-              src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
-              alt={activeProfile.displayName}
-              initial={{ opacity: 0, scale: 1.06 }}
+              initial={{ opacity: 0, scale: 1.04 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
-            />
+              className="absolute inset-0"
+            >
+              {/* Mobile (< md): full-bleed portrait */}
+              <img
+                src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
+                alt={activeProfile.displayName}
+                className="md:hidden absolute inset-0 h-full w-full object-cover object-[50%_20%]"
+              />
+
+              {/* Desktop (md+): blurred ambient fill + feathered natural-aspect portrait */}
+              <img
+                src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
+                alt=""
+                aria-hidden="true"
+                className="hidden md:block absolute inset-0 h-full w-full object-cover scale-110 blur-3xl brightness-[0.42] saturate-110"
+              />
+              <div className="hidden md:flex absolute inset-0 items-center justify-center pointer-events-none">
+                <img
+                  src={`/professors/full/${activeProfile.avatarSlug}.jpg`}
+                  alt={activeProfile.displayName}
+                  className="h-full w-auto max-w-none object-contain mx-auto [mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_82%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_82%,transparent_100%)]"
+                />
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
 
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050811]/90 via-[#050811]/25 to-[#050811]/35" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050811]/90 via-[#050811]/30 to-[#050811]/35" />
         <div
           className="pointer-events-none absolute inset-0"
           style={{
@@ -483,7 +503,7 @@ export default function OrbitalLoginView({
 
       {/* Two-Beat Staggered Editorial Name, Modules & CTA / Password Card */}
       <div
-        className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-center justify-end px-5 pb-8 sm:pb-11 pointer-events-none"
+        className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-center justify-end px-5 pb-8 md:pb-10 pointer-events-none"
         style={{ minHeight: isMobile ? "44dvh" : "40dvh" }}
       >
         {activeProfile && (
