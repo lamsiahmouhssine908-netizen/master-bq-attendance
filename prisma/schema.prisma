@@ -29,6 +29,8 @@ model Admin {
   passwordHash String
   name         String
   role         String   @default("PROF") // ADMIN | PROF
+  mustChangePassword Boolean  @default(true)
+  avatarSlug         String?
   modules      Module[]
   createdAt    DateTime @default(now())
 }
