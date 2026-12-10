@@ -341,7 +341,8 @@ export default function OrbitalLoginView({
     : Math.min(rightPanelWidth * 0.42, 320);
   const apexTopPx = isMobile
     ? Math.round(viewport.height * 0.4)
-    : Math.round(viewport.height * 0.36);
+    : Math.round(viewport.height * 0.37);
+  const desktopInfoTopPx = apexTopPx + 122; // 90px center ring radius + 32px breathing room
   const angleStepDeg = isMobile ? 39 : 35;
 
   const modulesText = activeProfile?.modules.length
@@ -440,7 +441,7 @@ export default function OrbitalLoginView({
         <div className="hidden md:block w-[44%] h-full shrink-0 pointer-events-none" />
 
         {/* Right Panel on Desktop (56%) / Full Interactive Column on Mobile */}
-        <div className="relative w-full md:w-[56%] h-full overflow-hidden flex flex-col items-center justify-end px-5 pb-8">
+        <div className="relative w-full md:w-[56%] h-full overflow-hidden flex flex-col items-center justify-end md:justify-start px-5 pb-8 md:pb-14">
           {/* True Circular Orbital Semi-Arc Avatar Wheel */}
           <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             {profiles.map((prof, idx) => {
@@ -500,7 +501,7 @@ export default function OrbitalLoginView({
                 : 1;
 
               const verticalShift =
-                step === "password" && isCenter ? (isMobile ? -44 : -52) : 0;
+                step === "password" && isCenter ? (isMobile ? -44 : -48) : 0;
 
               return (
                 <motion.button
@@ -575,8 +576,14 @@ export default function OrbitalLoginView({
 
           {/* Two-Beat Staggered Editorial Name, Modules & CTA / Password Card */}
           <div
-            className="relative z-20 w-full flex flex-col items-center justify-end pointer-events-none"
-            style={{ minHeight: isMobile ? "44dvh" : "38dvh" }}
+            className={`relative z-20 w-full flex flex-col items-center justify-end md:justify-start pointer-events-none ${
+              !isMobile
+                ? `transition-transform duration-300 ease-out will-change-transform ${
+                    step === "password" ? "-translate-y-12" : "translate-y-0"
+                  }`
+                : ""
+            }`}
+            style={isMobile ? { minHeight: "44dvh" } : { marginTop: desktopInfoTopPx }}
           >
             {activeProfile && (
               <div className="w-full max-w-md flex flex-col items-center text-center pointer-events-auto">
